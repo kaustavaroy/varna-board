@@ -1,0 +1,1129 @@
+
+<!doctype html5>
+
+<!--
+Copyright (c) 2021 Kaustava Roy, Payal Roy & Sons. All Rights Reserved.
+Permission to use, copy, modify, and distribute this software and its documentation
+for educational, research, and not-for-profit purposes, without fee and without
+a signed licencsing agreement is hereby granted provided the above copyright
+notice, this paragraph, and following two paragraphs appear in all copies, modifications
+and distributions. Contact kaustava.roy@gmail.com for commercial licencsing opportunities.
+
+In no event shall the copyright holders be liable to any party for direct, indirect,
+special, incidental, or consequential damages, including lost profits, arising out
+of the use of this software and its documentation, even if the copyright owners have
+been advised of the possibility of such damages.
+
+The copyright holders specifically disclaims any warranties, including but not limited to,
+the implied warranties of merchantability and fitness for a particular purpose. The software
+and accompanying documentation, if any, provided hereunder is provided "as is". The copyright
+holders have no obligation to provide maintenance, support, updates, enhancements, or
+modifications.
+-->
+
+
+
+
+<head>
+  <meta charset="utf-8" name="viewport"  content="user-scalable=no, initial-scale=1, maximum-scale=1, minimum-scale=1, width=device-width">
+  <link href='https://fonts.googleapis.com/css?family=Sofia' rel='stylesheet'>
+	<link rel="preconnect" href="https://fonts.gstatic.com">
+	<link href="https://fonts.googleapis.com/css2?family=Noto+Sans&display=swap" rel="stylesheet">
+	<title>Sanskrit Keyboard</title>
+	<style>
+  body {
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+    height: 100dvh;
+    touch-action: pan-y;
+    background-color: rgba(0, 0, 0, 0.3);
+    width: 100%;
+    max-width: 360px;
+    margin: 0 auto;
+    box-sizing: border-box;
+  }
+  :root {
+    --key-size: 48px;
+    --shloka-font-size: clamp(16px, 4vw, 24px);
+    --shloka-ink: #000;
+  }
+	.keyboard-grid {
+		display: grid;
+        width: min(526px, 100%);
+		grid-template-columns: repeat(7, var(--key-size));
+		grid-template-rows: repeat(5, var(--key-size));
+		grid-gap: calc(var(--key-size) * 0.0625);
+        justify-content: center;
+        touch-action: none;
+        user-select: none;
+		background-color: rgba(0, 0, 0, 0.9);
+    	padding: calc(var(--key-size) * 0.5);
+		margin: 0 auto;
+        box-sizing: border-box;
+	}
+  v-key {
+    display: block;
+    width: var(--key-size);
+    height: var(--key-size);
+  }
+  .keyboard-options {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    width: auto;
+    margin: 8px 0;
+  }
+  .language-control, .transliteration-control {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+    color: white;
+    font-size: 13px;
+  }
+  #keyboard-language, #transliteration-script, #translation-language {
+    width: 100%;
+    min-width: 0;
+    padding: 4px 8px;
+    font: inherit;
+    box-sizing: border-box;
+  }
+  .text-pane {
+    position: relative;
+    flex: 1 1 auto;
+    width: min(526px, 100%);
+    height: auto;
+    min-height: calc(12.5em + 14px);
+    padding: 6px 8px;
+    border: 1px solid #888;
+    background: white;
+    color: var(--shloka-ink);
+    font-size: var(--shloka-font-size);
+    font-weight: 400;
+    line-height: 1.25;
+    overflow-wrap: anywhere;
+    overflow: hidden;
+    box-sizing: border-box;
+  }
+  .view_row, .keyboard-grid, .keyboard-controls, .keyboard-script-label, .copyright-watermark {
+    flex-shrink: 0;
+  }
+  .keyboard-input {
+    position: absolute;
+    inset: 1px 1px 68px;
+    width: auto;
+    height: auto;
+    margin: 0;
+    padding: 6px 8px;
+    border: 0;
+    outline: none;
+    background: transparent;
+    color: transparent;
+    caret-color: transparent;
+    font: inherit;
+    line-height: 1.25;
+    resize: none;
+    overflow-x: hidden;
+    overflow-y: auto;
+    scrollbar-width: none;
+    z-index: 2;
+    box-sizing: border-box;
+  }
+  .keyboard-input.transliteration-visible {
+    line-height: 2.334em;
+  }
+  .keyboard-input::-webkit-scrollbar {
+    display: none;
+  }
+  .keyboard-input::selection {
+    color: transparent;
+    background: rgba(0, 0, 0, 0.18);
+  }
+  #text-pane-display {
+    position: absolute;
+    top: 6px;
+    right: 8px;
+    left: 8px;
+    bottom: 68px;
+    pointer-events: none;
+    z-index: 3;
+  }
+  .shloka-toolbar {
+    position: absolute;
+    right: 1px;
+    bottom: 1px;
+    left: 1px;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 3px;
+    height: 68px;
+    padding: 4px 6px;
+    border-top: 1px solid #ddd;
+    background: white;
+    box-sizing: border-box;
+    z-index: 4;
+  }
+  .text-pane.notes-open .shloka-toolbar {
+    opacity: 0;
+    pointer-events: none;
+  }
+  .text-pane.notes-open #text-pane-display {
+    bottom: 6px;
+  }
+  .shloka-scroll-control {
+    display: flex;
+    flex: 0 0 22px;
+    align-items: center;
+    gap: 7px;
+    width: 100%;
+    min-width: 0;
+  }
+  #shloka-scroll-progress {
+    flex: 1 1 auto;
+    width: 100%;
+    min-width: 0;
+    height: 16px;
+    margin: 0;
+    appearance: none;
+    background: transparent;
+    accent-color: var(--shloka-ink);
+    cursor: pointer;
+  }
+  #shloka-scroll-progress::-webkit-slider-runnable-track {
+    height: 3px;
+    border-radius: 999px;
+    background: linear-gradient(
+      to right,
+      var(--shloka-ink) 0 var(--scroll-progress, 0%),
+      #d5d5d5 var(--scroll-progress, 0%) 100%
+    );
+  }
+  #shloka-scroll-progress::-webkit-slider-thumb {
+    width: 12px;
+    height: 12px;
+    margin-top: -4.5px;
+    appearance: none;
+    border: 2px solid white;
+    border-radius: 50%;
+    background: var(--shloka-ink);
+    box-shadow: 0 0 0 1px var(--shloka-ink);
+  }
+  #shloka-scroll-progress::-moz-range-track {
+    height: 3px;
+    border-radius: 999px;
+    background: #d5d5d5;
+  }
+  #shloka-scroll-progress::-moz-range-progress {
+    height: 3px;
+    border-radius: 999px;
+    background: var(--shloka-ink);
+  }
+  #shloka-scroll-progress::-moz-range-thumb {
+    width: 8px;
+    height: 8px;
+    border: 2px solid white;
+    border-radius: 50%;
+    background: var(--shloka-ink);
+    box-shadow: 0 0 0 1px var(--shloka-ink);
+  }
+  #shloka-scroll-progress:focus-visible {
+    outline: 2px solid var(--shloka-ink);
+    outline-offset: 3px;
+  }
+  #shloka-scroll-progress:disabled {
+    cursor: default;
+    opacity: 0.4;
+  }
+  #shloka-scroll-percentage {
+    flex: 0 0 32px;
+    color: var(--shloka-ink);
+    font-size: 10px;
+    text-align: right;
+  }
+  #shloka-chapter-position {
+    flex: 0 0 102px;
+    color: var(--shloka-ink);
+    font-size: 14px;
+    font-weight: 700;
+    text-align: left;
+    white-space: nowrap;
+  }
+  .shloka-toolbar-controls {
+    display: flex;
+    flex: 0 0 30px;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    min-width: 0;
+  }
+  .shloka-font-controls {
+    display: flex;
+    align-items: center;
+    gap: 3px;
+  }
+  .shloka-font-button {
+    min-width: 30px;
+    height: 28px;
+    padding: 0 5px;
+    border: 1px solid #d0d0d0;
+    border-radius: 4px;
+    background: white;
+    color: var(--shloka-ink);
+    font: 600 12px/1 sans-serif;
+    cursor: pointer;
+  }
+  .shloka-font-button:disabled {
+    color: #888;
+    cursor: default;
+    opacity: 0.55;
+  }
+  .shloka-font-button:focus-visible {
+    outline: 2px solid var(--shloka-ink);
+    outline-offset: 1px;
+  }
+  .shloka-font-button svg {
+    display: block;
+    width: 16px;
+    height: 16px;
+    fill: none;
+    stroke: currentColor;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    stroke-width: 1.8;
+  }
+  #shloka-font-size {
+    min-width: 30px;
+    color: var(--shloka-ink);
+    font-size: 10px;
+    text-align: center;
+  }
+  #fit-shloka-button[aria-pressed="true"] {
+    border-color: var(--shloka-ink);
+    background: #f0f0f0;
+  }
+  .shloka-actions {
+    display: flex;
+    flex: 0 0 auto;
+    align-items: center;
+    gap: 3px;
+    margin-left: auto;
+  }
+  .shloka-toolbar-button {
+    display: grid;
+    place-items: center;
+    width: 30px;
+    height: 30px;
+    min-width: 0;
+    padding: 0;
+    border: 1px solid #d7d7d7;
+    border-radius: 4px;
+    background: white;
+    color: var(--shloka-ink);
+    cursor: pointer;
+  }
+  .shloka-toolbar-button svg {
+    display: block;
+    width: 16px;
+    height: 16px;
+    fill: none;
+    stroke: currentColor;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    stroke-width: 1.8;
+  }
+  .shloka-toolbar-button:focus-visible {
+    outline: 2px solid var(--blue);
+    outline-offset: 1px;
+  }
+  .shloka-toolbar-button.filter-active {
+    border-color: var(--blue);
+    background: rgba(15, 60, 240, 0.1);
+    color: var(--blue);
+  }
+  .shloka-dialog {
+    width: min(340px, calc(100vw - 32px));
+    max-width: calc(100vw - 32px);
+    max-height: calc(100vh - 24px);
+    padding: 16px;
+    overflow-y: auto;
+    border: 1px solid rgba(255, 255, 255, 0.6);
+    border-radius: 8px;
+    background: rgba(0, 0, 0, 0.94);
+    color: white;
+    box-sizing: border-box;
+  }
+  .shloka-dialog::backdrop {
+    background: rgba(0, 0, 0, 0.55);
+  }
+  .dialog-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+  .dialog-header h2 {
+    margin: 0;
+    font-size: 18px;
+  }
+  .dialog-close-button {
+    display: grid;
+    flex: 0 0 30px;
+    width: 30px;
+    height: 30px;
+    place-items: center;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    color: inherit;
+    cursor: pointer;
+  }
+  .dialog-close-button svg {
+    display: block;
+    width: 20px;
+    height: 20px;
+    fill: none;
+    stroke: currentColor;
+    stroke-linecap: round;
+    stroke-width: 2;
+  }
+  .dialog-close-button:focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: 2px;
+  }
+  .shloka-dialog label {
+    display: block;
+    margin: 10px 0 4px;
+    font-size: 13px;
+  }
+  .shloka-dialog input:not([type="file"]) {
+    width: 100%;
+    min-height: 34px;
+    padding: 5px 8px;
+    box-sizing: border-box;
+  }
+  .shloka-dialog select {
+    width: 100%;
+    min-height: 34px;
+    padding: 5px 8px;
+    box-sizing: border-box;
+  }
+  .shloka-filter-help {
+    margin: 6px 0;
+    color: #ddd;
+    font-size: 11px;
+    line-height: 1.35;
+  }
+  .shloka-filter-list-picker {
+    position: relative;
+  }
+  .shloka-filter-list-suggestions {
+    position: absolute;
+    top: calc(100% + 2px);
+    right: 0;
+    left: 0;
+    z-index: 20;
+    max-height: 160px;
+    margin: 0;
+    padding: 3px;
+    overflow-y: auto;
+    border: 1px solid #777;
+    border-radius: 4px;
+    background: white;
+    color: #111;
+    list-style: none;
+    box-shadow: 0 3px 8px rgba(0, 0, 0, 0.3);
+  }
+  .shloka-filter-list-option {
+    padding: 6px 8px;
+    border-radius: 3px;
+    cursor: pointer;
+  }
+  .shloka-filter-list-option[aria-selected="true"],
+  .shloka-filter-list-option:hover {
+    background: #e8eefc;
+  }
+  .load-files-help {
+    margin: 6px 0 0;
+    color: #ddd;
+    font-size: 11px;
+    line-height: 1.35;
+  }
+  .shloka-dialog button {
+    margin: 8px 4px 0 0;
+    padding: 6px 10px;
+  }
+  .shloka-dialog .dialog-close-button {
+    margin: 0;
+    padding: 0;
+  }
+  .shloka-dialog-status {
+    min-height: 1.25em;
+    margin: 10px 0 0;
+    font-size: 12px;
+    overflow-wrap: anywhere;
+  }
+  .text-line, .source-line {
+    display: block;
+    min-height: 1.25em;
+    white-space: pre-wrap;
+    text-align: left;
+    color: var(--shloka-ink);
+  }
+  .text-line.chapter-line .source-line {
+    font-weight: 800;
+  }
+  .text-line.speaker-line .source-line,
+  .text-line.speaker-line .transliteration-line,
+  .text-line.speaker-line .translation-line {
+    color: var(--blue);
+  }
+  .shloka-number-circle {
+    position: relative;
+    color: transparent;
+    white-space: nowrap;
+    pointer-events: auto;
+    cursor: pointer;
+    touch-action: manipulation;
+    user-select: none;
+  }
+  .shloka-number-circle::after {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    display: grid;
+    width: var(--circle-diameter, 1.15em);
+    height: var(--circle-diameter, 1.15em);
+    place-items: center;
+    border: 1.5px solid var(--circle-color, var(--shloka-ink));
+    border-radius: 50%;
+    background: white;
+    color: var(--circle-color, var(--shloka-ink));
+    content: attr(data-number);
+    font-size: 0.7em;
+    font-weight: 600;
+    line-height: 1;
+    pointer-events: auto;
+    transform: translate(-50%, -50%);
+  }
+  .shloka-number-circle:focus-visible {
+    outline: 2px solid #000;
+    outline-offset: 3px;
+  }
+  .shloka-notes-panel {
+    position: relative;
+    z-index: 1;
+    max-height: 100%;
+    margin: 8px 0 10px;
+    padding: 9px;
+    border: 1px solid #999;
+    border-radius: 6px;
+    background: #f7f7f7;
+    color: #000;
+    font: 12px/1.35 Arial, sans-serif;
+    overflow-y: auto;
+    pointer-events: auto;
+    white-space: normal;
+    box-sizing: border-box;
+  }
+  .shloka-notes-header,
+  .shloka-notes-actions {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .shloka-notes-header h3 {
+    margin: 0;
+    font-size: 14px;
+  }
+  .shloka-notes-panel button,
+  .shloka-notes-panel input,
+  .shloka-notes-panel select,
+  .shloka-notes-panel textarea {
+    font: inherit;
+  }
+  .shloka-notes-close {
+    padding: 3px 8px;
+  }
+  .shloka-notes-group {
+    margin-top: 9px;
+  }
+  .shloka-notes-group > label,
+  .shloka-notes-group > legend {
+    display: block;
+    margin-bottom: 4px;
+    font-weight: 700;
+  }
+  .shloka-notes-group-label {
+    margin-bottom: 4px;
+    font-weight: 700;
+  }
+  .shloka-note-input {
+    display: block;
+    width: 100%;
+    min-height: 64px;
+    padding: 5px;
+    resize: vertical;
+    box-sizing: border-box;
+  }
+  .notes-color-options {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+  }
+  .notes-color-swatch {
+    width: 26px;
+    height: 26px;
+    padding: 0;
+    border: 1px solid #555;
+    border-radius: 50%;
+    background: var(--swatch-color);
+    cursor: pointer;
+  }
+  .notes-color-swatch[aria-pressed="true"] {
+    outline: 2px solid #000;
+    outline-offset: 2px;
+  }
+  .notes-color-clear {
+    min-height: 26px;
+    padding: 2px 7px;
+  }
+  .notes-favorite-lists,
+  .notes-subset-members {
+    display: grid;
+    gap: 4px;
+    max-height: 132px;
+    overflow: auto;
+  }
+  .notes-favorite-item,
+  .notes-subset-item {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-weight: 400;
+  }
+  .notes-favorite-item input,
+  .notes-subset-item input {
+    margin: 0;
+  }
+  .notes-list-create {
+    display: grid;
+    gap: 6px;
+    margin-top: 7px;
+  }
+  .notes-list-create input,
+  .notes-list-create select {
+    width: 100%;
+    min-height: 30px;
+    box-sizing: border-box;
+  }
+  .notes-subset-members {
+    padding: 5px;
+    border: 1px solid #bbb;
+    border-radius: 4px;
+  }
+  .notes-list-status {
+    min-height: 1.2em;
+    margin: 4px 0 0;
+    overflow-wrap: anywhere;
+  }
+  .text-caret {
+    display: inline-block;
+    width: 2px;
+    height: 1em;
+    margin-left: 1px;
+    background: var(--shloka-ink);
+    vertical-align: -0.1em;
+    animation: text-caret-blink 1s steps(2, start) infinite;
+  }
+  @keyframes text-caret-blink {
+    to {
+      visibility: hidden;
+    }
+  }
+  .transliteration-line, .translation-line {
+    display: block;
+    color: var(--shloka-ink);
+    font-size: 0.82em;
+    font-weight: 500;
+    line-height: 1.2;
+    margin-top: 0.1em;
+    white-space: pre-wrap;
+    text-align: left;
+  }
+  .translation-line {
+    pointer-events: none;
+  }
+  .transliteration-line[hidden], .translation-line[hidden] {
+    display: none;
+  }
+  .translation-word {
+    pointer-events: auto;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    line-height: inherit;
+    vertical-align: baseline;
+    cursor: pointer;
+  }
+  .translation-placeholder {
+    color: #888;
+  }
+  .translation-word:focus-visible {
+    outline: 1px solid #000;
+    outline-offset: 1px;
+  }
+  .glossary-controls {
+    margin-top: 12px;
+    color: white;
+    font-size: 12px;
+  }
+  .glossary-controls p {
+    margin: 0 0 6px;
+  }
+  .glossary-controls button {
+    margin-right: 6px;
+    padding: 5px 8px;
+  }
+  .glossary-status {
+    min-height: 1.25em;
+    margin-top: 6px !important;
+    overflow-wrap: anywhere;
+  }
+  .translation-editor-word {
+    margin: 0 0 10px;
+    font-size: 1.1em;
+    font-weight: 700;
+  }
+  #translation-editor-dialog {
+    position: fixed;
+    z-index: 1000;
+    top: 12px;
+    left: 50%;
+    max-height: calc(100vh - 24px);
+    margin: 0;
+    overflow: auto;
+    transform: translateX(-50%);
+  }
+  .translation-editor-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 6px;
+  }
+  .view_row{
+    display: flex;
+    color: white;
+    font-size: 24px;
+    font-weight: 800;
+    justify-content: space-between;
+    min-height: 46px;
+    width: min(526px, 100%);
+    padding: 5px 16px;
+    gap: 12px;
+    background-color: rgba(0, 0, 0, 0.8);
+    box-sizing: border-box;
+  }
+  .keyboard-controls {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: min(526px, 100%);
+    margin: calc(var(--key-size) * -1.3) auto 8px;
+  }
+  .keyboard-script-label {
+    flex: 1 1 auto;
+    width: auto;
+    min-width: 0;
+    margin: 0;
+    color: white;
+    font-family: 'Sofia', cursive;
+    font-size: 16px;
+    line-height: 1;
+    text-align: center;
+    background: transparent;
+    border: 0;
+    cursor: pointer;
+  }
+  .keyboard-minimize-button {
+    display: grid;
+    flex: 0 0 38px;
+    width: 38px;
+    height: 32px;
+    place-items: center;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    color: white;
+    cursor: pointer;
+  }
+  .keyboard-minimize-button:focus-visible {
+    outline: 2px solid white;
+    outline-offset: 2px;
+  }
+  .keyboard-minimize-icon {
+    width: 20px;
+    height: 20px;
+    fill: none;
+    stroke: currentColor;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    stroke-width: 2;
+    transition: transform 120ms ease;
+  }
+  .keyboard-minimized .keyboard-grid,
+  .keyboard-minimized .view_row {
+    display: none;
+  }
+  .keyboard-minimized .keyboard-controls {
+    width: min(526px, 100%);
+    min-height: 42px;
+    margin: 0 auto 8px;
+    padding: 5px 16px;
+    background: #000;
+    box-sizing: border-box;
+  }
+  .keyboard-minimized .keyboard-minimize-icon {
+    transform: rotate(180deg);
+  }
+  .copyright-watermark {
+    width: 100%;
+    margin: 2px 0 4px;
+    color: rgba(255, 255, 255, 0.3);
+    font-size: 9px;
+    line-height: 1;
+    text-align: center;
+    white-space: nowrap;
+  }
+  .keyboard-options-dialog {
+    width: min(320px, calc(100vw - 32px));
+    max-width: calc(100vw - 32px);
+    padding: 16px;
+    border: 1px solid rgba(255, 255, 255, 0.6);
+    border-radius: 8px;
+    background: rgba(0, 0, 0, 0.92);
+    color: white;
+    box-sizing: border-box;
+  }
+  .keyboard-options-dialog::backdrop {
+    background: rgba(0, 0, 0, 0.55);
+  }
+  .keyboard-options-dialog .keyboard-options {
+    width: 100%;
+    margin: 0 0 16px;
+  }
+  .vsel {
+    border: white 1px solid;
+    height: 36px;
+    width: 36px;
+    flex-shrink: 0;
+    border-radius: 50%;
+    font-size: 20px;
+    text-align: center;
+    line-height: 36px;
+  }
+  #vput {
+    text-align: center;
+    line-height: 36px;
+  }
+  #valt {
+    text-align: center;
+    line-height: 36px;
+	color: white;
+  }
+  :root {
+    --grey: rgba(77,77,77,0.9);
+    --black: rgba(0,0,0,0.7);
+    --blue: rgba(15,60,240,0.9);
+	--orange: rgba(250,160,0,0.9);  
+    --red:  rgba( 150,25,15,0.9);
+    --teal: rgba(0,185,255,0.9);
+	--green: rgba(0,185,105,0.9)   
+  }
+
+	</style>
+</head>
+<body>
+  <div class="text-pane">
+    <textarea id="keyinput" class="keyboard-input" name="keyinput" aria-label="Typed text" spellcheck="false"></textarea>
+    <div id="text-pane-display" aria-hidden="true"></div>
+    <div class="shloka-toolbar" role="toolbar" aria-label="Shloka tools">
+      <div class="shloka-scroll-control">
+        <input id="shloka-scroll-progress" type="range" min="0" max="100" step="1" value="0"
+          aria-label="Scroll text vertically">
+        <output id="shloka-chapter-position" aria-label="Current chapter position" lang="en">Chapter —</output>
+        <output id="shloka-scroll-percentage" aria-label="Scroll percentage">0%</output>
+      </div>
+      <div class="shloka-toolbar-controls">
+        <div class="shloka-font-controls" role="group" aria-label="Text size controls">
+          <button id="decrease-shloka-font" class="shloka-font-button" type="button"
+            aria-label="Decrease text size" title="Decrease text size">A-</button>
+          <output id="shloka-font-size" aria-label="Current text size"></output>
+          <button id="increase-shloka-font" class="shloka-font-button" type="button"
+            aria-label="Increase text size" title="Increase text size">A+</button>
+          <button id="fit-shloka-button" class="shloka-font-button" type="button"
+            aria-label="Fit shloka to width" title="Fit shloka to width" aria-pressed="false">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M8 8 4 12l4 4M4 12h16m-4-4 4 4-4 4"></path>
+            </svg>
+          </button>
+        </div>
+        <div class="shloka-actions">
+          <button id="load-shlokas-button" class="shloka-toolbar-button" type="button"
+            aria-label="Load shlokas from a URL or file" title="Load shlokas">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M5 3h9l5 5v13H5zM14 3v5h5"></path>
+              <path d="M12 11v6m-3-3 3 3 3-3"></path>
+            </svg>
+          </button>
+          <button id="search-shlokas-button" class="shloka-toolbar-button" type="button"
+            aria-label="Search text or shloka number" title="Search">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="10.5" cy="10.5" r="6.5"></circle>
+              <path d="m15.5 15.5 5 5"></path>
+            </svg>
+          </button>
+          <button id="filter-shlokas-button" class="shloka-toolbar-button" type="button"
+            aria-label="Filter shlokas by number, color, or favorite list" title="Filter">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M4 5h16l-6 7v6l-4 2v-8z"></path>
+            </svg>
+          </button>
+          <button id="save-text-button" class="shloka-toolbar-button" type="button"
+            aria-label="Save shlokas HTML and associated glossary, notes, and favorites JSON"
+            title="Save shlokas HTML and associated JSON">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M12 3v11m0 0 4-4m-4 4-4-4"></path>
+              <path d="M4 16v4h16v-4"></path>
+            </svg>
+          </button>
+          <button id="close-text-button" class="shloka-toolbar-button" type="button"
+            aria-label="Close text without saving" title="Close text without saving">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="m6 6 12 12M18 6 6 18"></path>
+            </svg>
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+  <!-- vsel and vput store last selected and last added varna -->
+  <div id="vrow" class="view_row">
+    <div id="vsel" class="vsel"></div>
+    <div id="vput"></div>
+    <div id="valt"></div>
+  </div>
+  <div id="virtual-keyboard" class="keyboard-grid">  
+	  <!--         1/j	9/g	y/w	t/d	h/l	p/b	f/v
+                 z/x	s/8	r/e	a/o	u/i	m	n/4
+    --> 
+	  <v-key a="0 .0 1 .1 " c="var(--grey) var(--black)" s="300" style="margin-left: -24px;"></v-key>  
+    <v-key a="2 .2 3 .3" c="var(--grey) var(--black)" s="300" style="margin-left: -24px;"></v-key>
+    <v-key a="4 .4 5 .5ә" c="var(--grey) var(--black)" s="300" style="margin-left: -24px;"></v-key>
+	  <v-key a="+ * - /" c="var(--grey) var(--black)" s="300" style="margin-left: -24px;"></v-key>
+    <v-key a="6 .6 7 .7" c="var(--grey) var(--black)" s="300" style="margin-left: -24px;"></v-key>
+	  <v-key a="8 .8 9 .9" c="var(--grey) var(--black)" s="300" style="margin-left: -24px;"></v-key>
+    <v-key a="&#x0302; &#x0300; &#x0301; &#x0303;" c="var(--grey) var(--black)"  s="300" style="margin-left: -24px;"></v-key>
+
+    <v-key a="c ch j jh" c="var(--grey) var(--black)" ></v-key>
+    <v-key a="ƙ kh g gh" c="var(--grey) var(--black)" ></v-key>
+  	<v-key a="y h w l" c="var(--grey) var(--black)" ></v-key>  
+    <v-key a="t th d dh" c="var(--grey) var(--black)" ></v-key>
+    <v-key a="ŧ ŧh đ đh" c="var(--grey) var(--black)" ></v-key>  
+    <v-key a="p ph b bh" c="var(--grey) var(--black)" ></v-key>
+	<v-key a="f fh v vh" c="var(--grey) var(--black)" ></v-key>
+  
+    <v-key a="z z x x" c="var(--grey) var(--black)"  s="300" style="margin-left: -24px;"></v-key>
+	  <v-key a="ç s sh śh" c="var(--grey) var(--black)" s="300" style="margin-left: -24px;"></v-key>
+    <v-key a="r i e é" c="var(--teal) black" s="300" style="margin-left: -24px;"></v-key>
+    <v-key a="a ā o ō" c="var(--teal) black" s="300" style="margin-left: -24px;"></v-key>
+    <v-key a="u oo i ē"  c="var(--teal) black" s="300" style="margin-left: -24px;"></v-key>
+    <v-key a="m om n on"  c="var(--teal) black" s="300" style="margin-left: -24px;"></v-key>
+    <v-key a="h : l lr" c="var(--grey) var(--black)"  s="300" style="margin-left: -24px;"></v-key>
+
+     
+    <v-key a="&#10034; ↓ &#128269; &#x094D;" c="var(--grey) var(--black)" ></v-key>  
+	<v-key a="⎵ ✹ ? # " c="var(--grey) var(--black)" ></v-key>
+	<v-key a="⎵ ✹ , # " c="var(--grey) var(--black)" ></v-key>
+	<v-key a="⎵ ✹ . # " c="var(--grey) var(--black)" ></v-key>
+	<v-key a="⎵ ✹ ; # " c="var(--grey) var(--black)" ></v-key>
+	<v-key a="-- ✹ / # " c="var(--grey) var(--black)" ></v-key>
+	<v-key a="⌫ ← --  &#128270; " c="var(--grey) var(--black)" ></v-key>
+       
+	  
+    <!-- https://www.unicodepedia.com/groups/devanagari/ -->
+	<!-- https://www.anirdesh.com/gujarati/hindi-unicode.php -->  
+    <!-- https://en.wikipedia.org/wiki/Devanagari_%28Unicode_block%29 -->
+    <!-- http://blog.elliottcable.name/posts/useful_unicode.xhtml -->
+    <!-- we can use unicode equivalent &#2325; for क. These are radix 10 numbers-->
+    <!-- "क".codePointAt(0)  =  2325-->
+    <!-- document.getElementsByTagName("v-key")[0].shadowRoot.querySelectorAll(".caption")[0].innerText
+        "ह"  -->
+  </div>
+
+  <div class="keyboard-controls">
+    <button id="keyboard-script-label" class="keyboard-script-label" type="button" lang="en"
+      aria-haspopup="dialog" aria-controls="keyboard-options-dialog"
+      aria-label="Open keyboard script and transliteration options">varnamala</button>
+    <button id="keyboard-minimize-button" class="keyboard-minimize-button" type="button"
+      aria-controls="virtual-keyboard" aria-expanded="true" aria-label="Minimize keyboard"
+      title="Minimize keyboard">
+      <svg class="keyboard-minimize-icon" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="m6 9 6 6 6-6"></path>
+      </svg>
+    </button>
+  </div>
+  <dialog id="keyboard-options-dialog" class="keyboard-options-dialog"
+    aria-label="Keyboard options">
+    <div class="dialog-header">
+      <h2>Keyboard options</h2>
+      <button class="dialog-close-button" type="button" aria-label="Close keyboard options"
+        title="Close keyboard options">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="m6 6 12 12M18 6 6 18"></path>
+        </svg>
+      </button>
+    </div>
+    <div class="keyboard-options">
+      <div class="language-control">
+        <label for="keyboard-language">Keyboard script</label>
+        <select id="keyboard-language">
+          <option value="english">English</option>
+          <option value="sanskrit">Sanskrit</option>
+          <option value="bangla">Bangla</option>
+        </select>
+      </div>
+      <div class="transliteration-control">
+        <label for="transliteration-script">Transliteration</label>
+        <select id="transliteration-script">
+          <option value="none">No transliteration</option>
+          <option value="iast">Latin (IAST)</option>
+        </select>
+      </div>
+      <div class="transliteration-control">
+        <label for="translation-language">Translation language</label>
+        <select id="translation-language">
+          <option value="none">Off</option>
+          <option value="en">English</option>
+          <option value="hi">Hindi</option>
+          <option value="bn">Bengali</option>
+        </select>
+      </div>
+    </div>
+    <div class="glossary-controls">
+      <p id="glossary-status" class="glossary-status" role="status" aria-live="polite"></p>
+    </div>
+  </dialog>
+  <dialog id="translation-editor-dialog" class="shloka-dialog"
+    aria-label="Edit word translation">
+    <div class="dialog-header">
+      <h2>Edit word translation</h2>
+      <button class="dialog-close-button" type="button" aria-label="Close translation editor"
+        title="Close translation editor">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="m6 6 12 12M18 6 6 18"></path>
+        </svg>
+      </button>
+    </div>
+    <p id="translation-editor-word" class="translation-editor-word"></p>
+    <label id="translation-editor-label" for="word-translation-input"></label>
+    <input id="word-translation-input" type="text" autocomplete="off">
+    <p id="translation-editor-status" class="shloka-dialog-status" role="status" aria-live="polite"></p>
+    <div class="translation-editor-actions">
+      <button id="remove-word-translation" type="button">Remove</button>
+      <button id="save-word-translation" type="button">Save</button>
+    </div>
+  </dialog>
+  <dialog id="shloka-load-dialog" class="shloka-dialog" aria-label="Load shlokas">
+    <div class="dialog-header">
+      <h2>Load shlokas</h2>
+      <button class="dialog-close-button" type="button" aria-label="Close load dialog"
+        title="Close load dialog">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="m6 6 12 12M18 6 6 18"></path>
+        </svg>
+      </button>
+    </div>
+    <label for="shloka-url">Website URL</label>
+    <input id="shloka-url" type="url" inputmode="url" placeholder="https://example.com/shlokas.txt">
+    <button id="load-shlokas-url" type="button">Load URL</button>
+    <button id="load-files-button" type="button">Load files</button>
+    <input id="shloka-file" type="file" accept=".txt,.text,.json,.html,.htm,text/plain,application/json,text/html" multiple hidden>
+    <input id="associated-glossary-file-input" type="file" accept=".json,application/json" hidden>
+    <p class="load-files-help">
+      Select one HTML file and its JSON together. If the associated JSON is omitted, you'll be
+      prompted to select it; cancel to load just the HTML and keep current data.
+    </p>
+    <p id="shloka-load-status" class="shloka-dialog-status" role="status" aria-live="polite"></p>
+  </dialog>
+  <dialog id="shloka-search-dialog" class="shloka-dialog" aria-label="Search shlokas">
+    <div class="dialog-header">
+      <h2>Search text or number</h2>
+      <button class="dialog-close-button" type="button" aria-label="Close search dialog"
+        title="Close search dialog">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="m6 6 12 12M18 6 6 18"></path>
+        </svg>
+      </button>
+    </div>
+    <label for="shloka-search-query">Search in the text area</label>
+    <input id="shloka-search-query" type="search" autocomplete="off">
+    <button id="find-shloka-match" type="button">Find next</button>
+    <p id="shloka-search-status" class="shloka-dialog-status" role="status" aria-live="polite"></p>
+  </dialog>
+  <dialog id="shloka-filter-dialog" class="shloka-dialog" aria-label="Filter shlokas">
+    <div class="dialog-header">
+      <h2>Filter shlokas</h2>
+      <button class="dialog-close-button" type="button" aria-label="Close filter dialog"
+        title="Close filter dialog">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="m6 6 12 12M18 6 6 18"></path>
+        </svg>
+      </button>
+    </div>
+    <label for="shloka-filter-number">Shloka number pattern</label>
+    <input id="shloka-filter-number" type="text" inputmode="text"
+      placeholder="1, 3-5, *.1, ?.2" autocomplete="off">
+    <label for="shloka-filter-list">Favorite list name</label>
+    <div class="shloka-filter-list-picker">
+      <input id="shloka-filter-list" type="text" role="combobox" aria-autocomplete="list"
+        aria-expanded="false" aria-controls="shloka-filter-list-suggestions"
+        aria-describedby="shloka-filter-help" placeholder="Type to search lists" autocomplete="off">
+      <div id="shloka-filter-list-suggestions" class="shloka-filter-list-suggestions"
+        role="listbox" aria-label="Favorite lists" hidden></div>
+    </div>
+    <p class="shloka-filter-help" id="shloka-filter-help">
+      List suggestions match from the beginning of the name. Filters combine together.
+      Commas list numbers; hyphens give ranges. Without a dot, the verse is in the chapter on screen.
+      With a dot, use chapter.verse. ? matches one digit; * matches any digits.
+    </p>
+    <label for="shloka-filter-color">Circle color</label>
+    <select id="shloka-filter-color">
+      <option value="">Any color</option>
+      <option value="uncolored">Uncolored</option>
+      <option value="#8f00ff">Violet</option>
+      <option value="#4b0082">Indigo</option>
+      <option value="#0000ff">Blue</option>
+      <option value="#008000">Green</option>
+      <option value="#ffd700">Yellow</option>
+      <option value="#ff7f00">Orange</option>
+      <option value="#ff0000">Red</option>
+    </select>
+    <button id="apply-shloka-filter" type="button">Show matches</button>
+    <button id="clear-shloka-filter" type="button">Clear filter</button>
+    <p id="shloka-filter-status" class="shloka-dialog-status" role="status" aria-live="polite"></p>
+  </dialog>
+  <p class="copyright-watermark">© 2025 Kaustava Roy, Payal Roy & Sons. All Rights Reserved.</p>
+	<script src="lekhni_v6.js"></script>
+
+</body>
+</body>
