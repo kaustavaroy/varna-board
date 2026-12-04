@@ -258,12 +258,16 @@ function toggleKeyboardHalantMode(language, keyIndex, labelIndex) {
   }
 
   const label = labels[keyIndex].trim().split(/\s+/)[labelIndex];
-  if (!isVyanjanaLabel(label, language)) {
+  const isHalanthKey = label === (language === "sanskrit" ? halanth : banglaHalanth);
+  if (!isVyanjanaLabel(label, language) && !isHalanthKey) {
     return false;
   }
 
   halantModeByScript[language] = !halantModeByScript[language];
   applyKeyboardLabels(language);
+  if (isHalanthKey) {
+    return "";
+  }
   return halantModeByScript[language] ?
     toHalantForm(label, language) : toInherentVowelForm(label, language);
 }
@@ -531,6 +535,32 @@ class VKey extends HTMLElement {
    }
    clearPhysicalRomanComposition();
    const previousInputState = isMainInput ? captureKeyInputState() : null;
+   if (v === halanth || v === banglaHalanth) {
+     const start = input.selectionStart;
+     const end = input.selectionEnd;
+     const previousHalant = start === end ?
+       [halanth, banglaHalanth].find(function(mark) {
+         return input.value.slice(0, start).endsWith(mark);
+       }) : null;
+     const insertedValue = previousHalant ? '' : v;
+     const nextValue = input.value.slice(0, start - (previousHalant ? previousHalant.length : 0)) +
+       insertedValue + input.value.slice(end);
+     const nextCaret = start - (previousHalant ? previousHalant.length : 0) +
+       insertedValue.length;
+     const recentKeys = document.all.vput.innerText;
+     document.all.vput.innerText = previousHalant ?
+       recentKeys.slice(0, -1) :
+       (recentKeys.length >= 5 ? v : recentKeys + v);
+     input.value = nextValue;
+     syncActiveNoteValue(input);
+     input.setSelectionRange(nextCaret, nextCaret);
+     if (isMainInput) {
+       recordKeyInputChange(previousInputState);
+       updateTransliteration();
+     }
+     input.focus();
+     return;
+   }
    let _V = input.value;
    let _V_lastchar = _V.slice(-1,);
    let _V_penulchar = _V.slice(-2,-1);	 
@@ -717,6 +747,8 @@ class VKey extends HTMLElement {
     let letterLongPressOutput = null;
     let pointerDownCaption = null;
     let touchDownY = null;
+    let touchPreviousY = null;
+    let touchMovedDown = false;
     let touchSelectedLabelIndex = 0;
     let touchSelectedKey = null;
     let touchSelectedKeyIndex = keyIndex;
@@ -750,18 +782,19 @@ class VKey extends HTMLElement {
       letterHoldTimer = null;
     };
 
-    const startLetterHold = function(language, labelIndex) {
+    const startLetterHold = function(language, labelIndex, toggleOnly) {
       stopLetterHold();
       letterHoldTimer = setTimeout(() => {
         letterHoldTimer = null;
         if (activePointerId !== null) {
           letterLongPressOutput = toggleKeyboardHalantMode(language, keyIndex, labelIndex);
-          letterLongPressTriggered = Boolean(letterLongPressOutput);
-          if (letterLongPressTriggered) {
+          letterLongPressTriggered = toggleOnly ?
+            letterLongPressOutput !== false : Boolean(letterLongPressOutput);
+          if (letterLongPressTriggered && letterLongPressOutput) {
             document.all.vsel.innerText = letterLongPressOutput;
           }
         }
-      }, 550);
+      }, 1200);
     };
 
     const selectClosestCaption = function(event) {
@@ -794,7 +827,8 @@ class VKey extends HTMLElement {
           key: key,
           keyIndex: index,
           centerX: rect.left + rect.width / 2,
-          centerY: rect.top + rect.height / 2
+          centerY: rect.top + rect.height / 2,
+          centerRadius: Math.min(rect.width, rect.height) / 2
         };
       });
     };
@@ -815,6 +849,7 @@ class VKey extends HTMLElement {
         if (closestKey.key !== touchSelectedKey) {
           touchSelectedLabelIndex = 0;
           touchDownY = event.clientY;
+          touchMovedDown = false;
         }
         touchSelectedKey = closestKey.key;
         touchSelectedKeyIndex = closestKey.keyIndex;
@@ -845,12 +880,35 @@ class VKey extends HTMLElement {
     };
 
     const updateTouchSelection = function(event) {
-      if (
-        event.pointerType === 'touch' &&
-        touchDownY !== null &&
-        event.clientY - touchDownY >= Math.max(6, keyWrap.clientHeight * 0.15)
-      ) {
-        touchSelectedLabelIndex = 2;
+      if (event.pointerType === 'touch' && touchDownY !== null) {
+        const downwardThreshold = Math.max(6, keyWrap.clientHeight * 0.15);
+        let returnedToCenter = false;
+        if (touchMovedDown && touchPreviousY !== null &&
+          event.clientY < touchPreviousY) {
+          const selectedKeyCenter = touchKeyCenters.find(function(target) {
+            return target.key === touchSelectedKey;
+          });
+          if (selectedKeyCenter) {
+            const deltaX = event.clientX - selectedKeyCenter.centerX;
+            const deltaY = event.clientY - selectedKeyCenter.centerY;
+            if (
+              deltaX * deltaX + deltaY * deltaY <=
+              selectedKeyCenter.centerRadius * selectedKeyCenter.centerRadius
+            ) {
+              touchSelectedLabelIndex = 3;
+              returnedToCenter = true;
+            }
+          }
+        }
+        if (!returnedToCenter &&
+          event.clientY - touchDownY >= downwardThreshold) {
+          touchSelectedLabelIndex = 2;
+          touchMovedDown = true;
+        } else if (!touchMovedDown &&
+          touchDownY - event.clientY >= downwardThreshold) {
+          touchSelectedLabelIndex = 1;
+        }
+        touchPreviousY = event.clientY;
       }
     };
 
@@ -864,6 +922,8 @@ class VKey extends HTMLElement {
       letterLongPressOutput = null;
       activePointerId = event.pointerId;
       touchDownY = event.pointerType === 'touch' ? event.clientY : null;
+      touchPreviousY = event.pointerType === 'touch' ? event.clientY : null;
+      touchMovedDown = false;
       touchSelectedLabelIndex = 0;
       touchSelectedKey = event.pointerType === 'touch' ? keyElement : null;
       touchSelectedKeyIndex = keyIndex;
@@ -876,8 +936,11 @@ class VKey extends HTMLElement {
         startDeleteRepeat();
       } else {
         const language = document.getElementById('keyboard-language').value;
-        if (isVyanjanaLabel(pointerDownCaption.text, language)) {
-          startLetterHold(language, pointerDownCaption.labelIndex);
+        const halant = language === 'sanskrit' ? halanth :
+          language === 'bangla' ? banglaHalanth : '';
+        const isHalanthKey = pointerDownCaption.text === halant;
+        if (isVyanjanaLabel(pointerDownCaption.text, language) || isHalanthKey) {
+          startLetterHold(language, pointerDownCaption.labelIndex, isHalanthKey);
         }
       }
     });
@@ -933,6 +996,8 @@ class VKey extends HTMLElement {
       pointerDownCaption = null;
       activePointerId = null;
       touchDownY = null;
+      touchPreviousY = null;
+      touchMovedDown = false;
       touchSelectedLabelIndex = 0;
       touchSelectedKey = null;
       touchKeyCenters = [];
@@ -944,8 +1009,10 @@ class VKey extends HTMLElement {
 
       if (wasLetterLongPressTriggered) {
         lastSpaceClick = null;
-        document.all.vsel.innerText = longPressOutput;
-        this.put2_textarea(longPressOutput);
+        if (longPressOutput) {
+          document.all.vsel.innerText = longPressOutput;
+          this.put2_textarea(longPressOutput);
+        }
         return;
       }
 
@@ -986,6 +1053,8 @@ class VKey extends HTMLElement {
         pointerDownCaption = null;
         activePointerId = null;
         touchDownY = null;
+        touchPreviousY = null;
+        touchMovedDown = false;
         touchSelectedLabelIndex = 0;
         touchSelectedKey = null;
         touchKeyCenters = [];
@@ -1003,6 +1072,8 @@ class VKey extends HTMLElement {
         pointerDownCaption = null;
         activePointerId = null;
         touchDownY = null;
+        touchPreviousY = null;
+        touchMovedDown = false;
         touchSelectedLabelIndex = 0;
         touchSelectedKey = null;
         touchKeyCenters = [];
