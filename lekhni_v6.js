@@ -478,6 +478,7 @@ function clearPhysicalRomanComposition() {
 }
 
 let activeTranslationInput = null;
+let activeKeyboardInput = null;
 let activeNotesVerseId = null;
 
 function syncActiveNoteValue(input) {
@@ -528,7 +529,7 @@ class VKey extends HTMLElement {
   }
 
  put2_textarea(v) {
-   const input = activeTranslationInput || document.all.keyinput;
+   const input = activeKeyboardInput || activeTranslationInput || document.all.keyinput;
    const isMainInput = input === document.all.keyinput;
    if (input.readOnly) {
      return;
@@ -554,6 +555,9 @@ class VKey extends HTMLElement {
      input.value = nextValue;
      syncActiveNoteValue(input);
      input.setSelectionRange(nextCaret, nextCaret);
+     if (input === activeKeyboardInput) {
+       input.dispatchEvent(new Event('input', { bubbles: true }));
+     }
      if (isMainInput) {
        recordKeyInputChange(previousInputState);
        updateTransliteration();
@@ -726,6 +730,9 @@ class VKey extends HTMLElement {
    input.value = _V;
    syncActiveNoteValue(input);
    input.setSelectionRange(_V.length, _V.length);
+   if (input === activeKeyboardInput) {
+     input.dispatchEvent(new Event('input', { bubbles: true }));
+   }
    if (isMainInput) {
      recordKeyInputChange(previousInputState);
      updateTransliteration();
@@ -1123,8 +1130,16 @@ const languagePicker = document.getElementById('keyboard-language');
 const keyboardScriptLabel = document.getElementById('keyboard-script-label');
 const keyboardOptionsDialog = document.getElementById('keyboard-options-dialog');
 const keyboardMinimizeButton = document.getElementById('keyboard-minimize-button');
+const viewRow = document.getElementById('vrow');
+const keyboardControls = document.querySelector('.keyboard-controls');
+const viewSettingsToggle = document.getElementById('valt');
 
 function setKeyboardMinimized(minimized) {
+  if (minimized) {
+    keyboardControls.insertBefore(viewSettingsToggle, keyboardMinimizeButton);
+  } else {
+    viewRow.appendChild(viewSettingsToggle);
+  }
   document.body.classList.toggle('keyboard-minimized', minimized);
   keyboardMinimizeButton.setAttribute('aria-expanded', String(!minimized));
   keyboardMinimizeButton.setAttribute(
@@ -1174,7 +1189,8 @@ function setKeyboardScript(language) {
 
 const transliterationPicker = document.getElementById('transliteration-script');
 const translationLanguagePicker = document.getElementById('translation-language');
-const wordTranslationInput = document.getElementById('word-translation-input');
+const translationEditorEntries = document.getElementById('translation-editor-entries');
+let viewSettingsEnabled = true;
 let translationLanguage = 'none';
 const translationLanguageNames = { en: 'English', hi: 'Hindi', bn: 'Bengali' };
 let translationGlossary = {
@@ -1439,23 +1455,212 @@ function restoreKeyInputState(state) {
   keyInput.focus();
 }
 
+const sourceTextNodeOffsets = new WeakMap();
+let activeSearchQuery = '';
+let searchMatchMarks = [];
+let activeSearchMatchIndex = -1;
+
 function appendSourceText(parent, text, startIndex, caretPosition, showCaret) {
+  const appendTextNode = function(target, content, offset) {
+    if (!content) {
+      return;
+    }
+    const textNode = document.createTextNode(content);
+    sourceTextNodeOffsets.set(textNode, offset);
+    target.appendChild(textNode);
+  };
   const caretInText = showCaret &&
     caretPosition >= startIndex &&
     caretPosition <= startIndex + text.length;
-  if (!caretInText) {
-    parent.appendChild(document.createTextNode(text));
-    return false;
+  const caretOffset = caretInText ? caretPosition - startIndex : -1;
+  let caretInserted = false;
+  const appendCaret = function(target) {
+    const caret = document.createElement('span');
+    caret.className = 'text-caret';
+    caret.setAttribute('aria-hidden', 'true');
+    target.appendChild(caret);
+    caretInserted = true;
+  };
+  const appendTextRange = function(target, rangeStart, rangeEnd) {
+    if (
+      caretInText &&
+      !caretInserted &&
+      caretOffset >= rangeStart &&
+      caretOffset <= rangeEnd
+    ) {
+      appendTextNode(
+        target,
+        text.slice(rangeStart, caretOffset),
+        startIndex + rangeStart
+      );
+      appendCaret(target);
+      appendTextNode(
+        target,
+        text.slice(caretOffset, rangeEnd),
+        startIndex + caretOffset
+      );
+      return;
+    }
+    appendTextNode(
+      target,
+      text.slice(rangeStart, rangeEnd),
+      startIndex + rangeStart
+    );
+  };
+
+  const escapedQuery = activeSearchQuery.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const searchExpression = activeSearchQuery ?
+    new RegExp(escapedQuery, 'giu') :
+    null;
+  let textIndex = 0;
+  let match = searchExpression && searchExpression.exec(text);
+  while (match) {
+    appendTextRange(parent, textIndex, match.index);
+    const mark = document.createElement('mark');
+    mark.className = 'shloka-search-match';
+    searchMatchMarks.push(mark);
+    appendTextRange(mark, match.index, match.index + match[0].length);
+    parent.appendChild(mark);
+    textIndex = match.index + match[0].length;
+    match = searchExpression.exec(text);
+  }
+  appendTextRange(parent, textIndex, text.length);
+  return caretInserted;
+}
+
+function renderSearchHighlights() {
+  const escapedQuery = activeSearchQuery.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const searchExpression = activeSearchQuery ?
+    new RegExp(escapedQuery, 'iu') :
+    null;
+  if (searchExpression) {
+    const walker = document.createTreeWalker(textPaneDisplay, NodeFilter.SHOW_TEXT, {
+      acceptNode: function(node) {
+        const parent = node.parentElement;
+        const sourceLine = parent && parent.closest('.source-line');
+        if (
+          !parent ||
+          parent.closest('[hidden], .text-caret') ||
+          (sourceLine && !parent.closest('.shloka-number-circle')) ||
+          !searchExpression.test(node.textContent)
+        ) {
+          return NodeFilter.FILTER_REJECT;
+        }
+        return NodeFilter.FILTER_ACCEPT;
+      }
+    });
+    const textNodes = [];
+    while (walker.nextNode()) {
+      textNodes.push(walker.currentNode);
+    }
+
+    textNodes.forEach(function(textNode) {
+      const text = textNode.textContent;
+      const matchExpression = new RegExp(escapedQuery, 'giu');
+      const sourceStart = sourceTextNodeOffsets.get(textNode);
+      const fragment = document.createDocumentFragment();
+      let textIndex = 0;
+      let match = matchExpression.exec(text);
+      while (match) {
+        const matchIndex = match.index;
+        if (matchIndex > textIndex) {
+          const plainText = document.createTextNode(text.slice(textIndex, matchIndex));
+          if (typeof sourceStart === 'number') {
+            sourceTextNodeOffsets.set(plainText, sourceStart + textIndex);
+          }
+          fragment.appendChild(plainText);
+        }
+
+        const mark = document.createElement('mark');
+        mark.className = 'shloka-search-match';
+        const matchText = document.createTextNode(match[0]);
+        if (typeof sourceStart === 'number') {
+          sourceTextNodeOffsets.set(matchText, sourceStart + matchIndex);
+        }
+        mark.appendChild(matchText);
+        fragment.appendChild(mark);
+        searchMatchMarks.push(mark);
+        textIndex = matchIndex + match[0].length;
+        match = matchExpression.exec(text);
+      }
+
+      if (textIndex < text.length) {
+        const plainText = document.createTextNode(text.slice(textIndex));
+        if (typeof sourceStart === 'number') {
+          sourceTextNodeOffsets.set(plainText, sourceStart + textIndex);
+        }
+        fragment.appendChild(plainText);
+      }
+      textNode.parentNode.replaceChild(fragment, textNode);
+    });
   }
 
-  const caretOffset = caretPosition - startIndex;
-  parent.appendChild(document.createTextNode(text.slice(0, caretOffset)));
-  const caret = document.createElement('span');
-  caret.className = 'text-caret';
-  caret.setAttribute('aria-hidden', 'true');
-  parent.appendChild(caret);
-  parent.appendChild(document.createTextNode(text.slice(caretOffset)));
-  return true;
+  searchMatchMarks.sort(function(left, right) {
+    const position = left.compareDocumentPosition(right);
+    if (position & Node.DOCUMENT_POSITION_FOLLOWING) {
+      return -1;
+    }
+    if (position & Node.DOCUMENT_POSITION_PRECEDING) {
+      return 1;
+    }
+    return 0;
+  });
+  if (searchMatchMarks.length === 0) {
+    activeSearchMatchIndex = -1;
+  } else if (
+    activeSearchMatchIndex < 0 ||
+    activeSearchMatchIndex >= searchMatchMarks.length
+  ) {
+    activeSearchMatchIndex = 0;
+  }
+  updateSearchMatchNavigation();
+}
+
+function updateSearchMatchNavigation() {
+  const previousButton = document.getElementById('previous-shloka-match');
+  const nextButton = document.getElementById('next-shloka-match');
+  const matchCount = searchMatchMarks.length;
+  const hasMatches = matchCount > 0;
+  if (previousButton) {
+    previousButton.disabled = !hasMatches;
+  }
+  if (nextButton) {
+    nextButton.disabled = !hasMatches;
+  }
+  searchMatchMarks.forEach(function(mark, index) {
+    mark.classList.toggle('current-search-match', index === activeSearchMatchIndex);
+  });
+
+  const status = document.getElementById('shloka-search-status');
+  if (!status) {
+    return;
+  }
+  const currentMatch = hasMatches ? activeSearchMatchIndex + 1 : 0;
+  status.textContent = `${currentMatch}/${matchCount}`;
+  status.setAttribute('aria-label', `${currentMatch} of ${matchCount} matches`);
+}
+
+function navigateSearchMatches(direction) {
+  if (!searchMatchMarks.length) {
+    return;
+  }
+  activeSearchMatchIndex =
+    (activeSearchMatchIndex + direction + searchMatchMarks.length) %
+    searchMatchMarks.length;
+  updateSearchMatchNavigation();
+
+  const match = searchMatchMarks[activeSearchMatchIndex];
+  const paneBounds = textPane.getBoundingClientRect();
+  const toolbarTop = textPane.querySelector('.shloka-toolbar').getBoundingClientRect().top;
+  const visibleTop = paneBounds.top + 6;
+  const visibleBottom = toolbarTop - 4;
+  const matchBounds = match.getBoundingClientRect();
+  if (matchBounds.top < visibleTop) {
+    keyInput.scrollTop = Math.max(0, keyInput.scrollTop + matchBounds.top - visibleTop);
+  } else if (matchBounds.bottom > visibleBottom) {
+    keyInput.scrollTop += matchBounds.bottom - visibleBottom;
+  }
+  syncTextPaneDisplayScroll();
 }
 
 function getRenderedCircleKey(marker) {
@@ -1509,6 +1714,12 @@ function normalizeGlossaryWord(word) {
   return word.normalize('NFC');
 }
 
+function normalizeTranslationList(value) {
+  return value.split(';').map(function(entry) {
+    return entry.trim();
+  }).filter(Boolean).join('; ');
+}
+
 function renderTranslationLine(parent, sourceText, language) {
   const wordPattern = /[\p{L}\p{M}]+(?:[-‐‑][\p{L}\p{M}]+)*/gu;
   const languageName = translationLanguageNames[language];
@@ -1517,7 +1728,8 @@ function renderTranslationLine(parent, sourceText, language) {
   while ((match = wordPattern.exec(sourceText))) {
     parent.appendChild(document.createTextNode(sourceText.slice(sourceIndex, match.index)));
     const word = normalizeGlossaryWord(match[0]);
-    const translation = translationGlossary[language][word] || '';
+    const translationList = translationGlossary[language][word] || '';
+    const translation = translationList.split(';', 1)[0].trim();
     const translatedWord = document.createElement('button');
     translatedWord.type = 'button';
     translatedWord.className = `translation-word${translation ? '' : ' translation-placeholder'}`;
@@ -1526,7 +1738,7 @@ function renderTranslationLine(parent, sourceText, language) {
     translatedWord.textContent = translation || '***';
     translatedWord.setAttribute(
       'aria-label',
-      `${translation ? 'Edit' : 'Add'} ${languageName} translation for ${word}`
+      `${translation ? 'Edit' : 'Add'} ${languageName} translation for ${word}; double-click or press Enter to edit this shloka`
     );
     parent.appendChild(translatedWord);
     sourceIndex = match.index + match[0].length;
@@ -1535,11 +1747,21 @@ function renderTranslationLine(parent, sourceText, language) {
 }
 
 function updateTransliteration() {
-  const showTransliteration = transliterationPicker.value === "iast";
-  const showTranslation = Object.prototype.hasOwnProperty.call(
+  searchMatchMarks = [];
+  const hasTranslationLanguage = Object.prototype.hasOwnProperty.call(
     translationLanguageNames,
     translationLanguage
   );
+  const showTransliteration =
+    viewSettingsEnabled && transliterationPicker.value === "iast";
+  const showTranslation = viewSettingsEnabled && hasTranslationLanguage;
+  const viewSettingsVisible = showTransliteration || showTranslation;
+  const toggleLabel = viewSettingsVisible ?
+    'Hide transliteration and translation' :
+    'Show transliteration and translation';
+  viewSettingsToggle.setAttribute('aria-pressed', String(viewSettingsVisible));
+  viewSettingsToggle.setAttribute('aria-label', toggleLabel);
+  viewSettingsToggle.title = toggleLabel;
   keyInput.classList.toggle('transliteration-visible', showTransliteration);
   const renderedLines = document.createDocumentFragment();
 
@@ -1568,23 +1790,46 @@ function updateTransliteration() {
   let lineStart = 0;
   chapterLineIndexes = [];
   sourceLines.forEach(function(sourceText, lineIndex) {
-    const isChapterLine = isChapterPositionLine(sourceText);
-    const isSpeakerLine = isUvaachaLine(sourceText);
-    if (isChapterLine) {
+    if (isChapterPositionLine(sourceText)) {
       chapterLineIndexes.push(lineIndex);
     }
+  });
+  const chapterSpacingLineIndexes = new Set();
+  chapterLineIndexes.slice(1).forEach(function(chapterLineIndex) {
+    for (
+      let blankLineIndex = chapterLineIndex - 1;
+      blankLineIndex >= 0 && !sourceLines[blankLineIndex].trim();
+      blankLineIndex--
+    ) {
+      chapterSpacingLineIndexes.add(blankLineIndex);
+    }
+  });
+  sourceLines.forEach(function(sourceText, lineIndex) {
+    const isChapterLine = isChapterPositionLine(sourceText);
+    const isSpeakerLine = isUvaachaLine(sourceText);
 
     const line = document.createElement('div');
     line.className = "text-line";
+    line.dataset.lineIndex = String(lineIndex);
+    if (chapterSpacingLineIndexes.has(lineIndex)) {
+      line.classList.add('chapter-spacing-line');
+    }
     if (isChapterLine) {
       line.classList.add('chapter-line');
     }
     if (isSpeakerLine) {
       line.classList.add('speaker-line');
     }
+    if (isChapterLine && chapterLineIndexes.length > 1) {
+      const chapterSeparator = document.createElement('span');
+      chapterSeparator.className = 'chapter-separator';
+      chapterSeparator.setAttribute('aria-hidden', 'true');
+      line.appendChild(chapterSeparator);
+    }
 
     const source = document.createElement('span');
     source.className = "source-line";
+    source.dataset.sourceStartIndex = String(lineStart);
     const marker = numberedShlokas.get(lineIndex);
     if (marker) {
       const markerStart = marker.numberStart;
@@ -1639,6 +1884,7 @@ function updateTransliteration() {
   });
 
   textPaneDisplay.replaceChildren(renderedLines);
+  renderSearchHighlights();
   const notesPanel = textPaneDisplay.querySelector('.shloka-notes-panel');
   textPane.classList.toggle('notes-open', Boolean(notesPanel));
   keyInput.style.paddingBottom = notesPanel ?
@@ -1689,6 +1935,7 @@ function appendShlokaNotesPanel(line, marker, circleKey) {
   notesInput.id = 'active-shloka-note-input';
   notesInput.className = 'shloka-note-input';
   notesInput.setAttribute('aria-label', `Notes for shloka ${verseId}`);
+  notesInput.setAttribute('inputmode', 'none');
   notesInput.value = shlokaNotes[verseId] || '';
   notesLabel.htmlFor = notesInput.id;
   if (activeNotesVerseId === verseId) {
@@ -1937,6 +2184,10 @@ fitShlokaButton.addEventListener('click', function() {
 });
 updateShlokaFontControls();
 
+viewSettingsToggle.addEventListener('click', function() {
+  viewSettingsEnabled = !viewSettingsEnabled;
+  updateTransliteration();
+});
 transliterationPicker.addEventListener('change', updateTransliteration);
 translationLanguagePicker.addEventListener('change', function() {
   translationLanguage = translationLanguagePicker.value;
@@ -1949,6 +2200,120 @@ translationLanguagePicker.addEventListener('change', function() {
   }
   updateTransliteration();
 });
+
+let heldArrowKey = '';
+let arrowHoldTimer = 0;
+let arrowFastMoveTimer = 0;
+let arrowFastColumn = null;
+
+function clearArrowMovement() {
+  window.clearTimeout(arrowHoldTimer);
+  window.clearInterval(arrowFastMoveTimer);
+  heldArrowKey = '';
+  arrowHoldTimer = 0;
+  arrowFastMoveTimer = 0;
+  arrowFastColumn = null;
+}
+
+function moveCaretFast(key) {
+  if (document.activeElement !== keyInput || heldArrowKey !== key) {
+    clearArrowMovement();
+    return;
+  }
+
+  const text = keyInput.value;
+  let position = keyInput.selectionStart;
+  if (keyInput.selectionStart !== keyInput.selectionEnd) {
+    position = key === 'ArrowLeft' || key === 'ArrowUp' ?
+      keyInput.selectionStart : keyInput.selectionEnd;
+  }
+  let nextPosition = position;
+
+  if (key === 'ArrowLeft') {
+    for (let step = 0; step < 3; step++) {
+      const previousWord = /\S+\s*$/.exec(text.slice(0, nextPosition));
+      if (!previousWord || previousWord.index === nextPosition) {
+        break;
+      }
+      nextPosition = previousWord.index;
+    }
+  } else if (key === 'ArrowRight') {
+    for (let step = 0; step < 3; step++) {
+      const nextWord = /^\s*\S+/.exec(text.slice(nextPosition));
+      if (!nextWord) {
+        break;
+      }
+      nextPosition += nextWord[0].length;
+    }
+  } else {
+    let lineStart = text.lastIndexOf('\n', nextPosition - 1) + 1;
+    const preferredColumn = arrowFastColumn === null ?
+      nextPosition - lineStart : arrowFastColumn;
+    for (let step = 0; step < 3; step++) {
+      const lineEnd = text.indexOf('\n', lineStart);
+      if (key === 'ArrowUp') {
+        if (lineStart === 0) {
+          break;
+        }
+        const previousEnd = lineStart - 1;
+        lineStart = text.lastIndexOf('\n', previousEnd - 1) + 1;
+        nextPosition = lineStart + Math.min(preferredColumn, previousEnd - lineStart);
+      } else {
+        if (lineEnd < 0) {
+          break;
+        }
+        lineStart = lineEnd + 1;
+        const nextEnd = text.indexOf('\n', lineStart);
+        const boundedEnd = nextEnd < 0 ? text.length : nextEnd;
+        nextPosition = lineStart + Math.min(preferredColumn, boundedEnd - lineStart);
+      }
+    }
+  }
+
+  if (nextPosition !== keyInput.selectionStart || keyInput.selectionStart !== keyInput.selectionEnd) {
+    keyInput.setSelectionRange(nextPosition, nextPosition);
+    lastKeyInputState = captureKeyInputState();
+    updateTransliteration();
+  }
+}
+
+function beginArrowMovement(event) {
+  const arrowKeys = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'];
+  if (!arrowKeys.includes(event.key)) {
+    clearArrowMovement();
+    return;
+  }
+  if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) {
+    clearArrowMovement();
+    return;
+  }
+  if (heldArrowKey === event.key) {
+    if (arrowFastMoveTimer) {
+      event.preventDefault();
+    }
+    return;
+  }
+
+  clearArrowMovement();
+  heldArrowKey = event.key;
+  const key = event.key;
+  if (key === 'ArrowUp' || key === 'ArrowDown') {
+    const position = key === 'ArrowUp' ?
+      keyInput.selectionStart : keyInput.selectionEnd;
+    const lineStart = keyInput.value.lastIndexOf('\n', position - 1) + 1;
+    arrowFastColumn = position - lineStart;
+  }
+  arrowHoldTimer = window.setTimeout(function() {
+    arrowHoldTimer = 0;
+    if (heldArrowKey !== key || document.activeElement !== keyInput) {
+      return;
+    }
+    arrowFastMoveTimer = window.setInterval(function() {
+      moveCaretFast(key);
+    }, 120);
+  }, 2000);
+}
+
 keyInput.addEventListener('input', function() {
   setKeyboardMinimized(false);
   clearPhysicalRomanComposition();
@@ -1974,7 +2339,10 @@ keyInput.addEventListener('select', function() {
   lastKeyInputState = captureKeyInputState();
   updateTransliteration();
 });
-keyInput.addEventListener('keyup', function() {
+keyInput.addEventListener('keyup', function(event) {
+  if (event.key === heldArrowKey) {
+    clearArrowMovement();
+  }
   lastKeyInputState = captureKeyInputState();
   updateTransliteration();
 });
@@ -1983,7 +2351,10 @@ keyInput.addEventListener('mouseup', function() {
   updateTransliteration();
 });
 keyInput.addEventListener('focus', updateTransliteration);
-keyInput.addEventListener('blur', updateTransliteration);
+keyInput.addEventListener('blur', function() {
+  clearArrowMovement();
+  updateTransliteration();
+});
 keyInput.addEventListener('keydown', function(event) {
   if (keyInput.readOnly) {
     return;
@@ -1994,6 +2365,7 @@ keyInput.addEventListener('keydown', function(event) {
     const undo = key === 'z' && !event.shiftKey;
     const redo = key === 'y' || (key === 'z' && event.shiftKey);
     if (!undo && !redo) {
+      clearArrowMovement();
       return;
     }
 
@@ -2015,6 +2387,15 @@ keyInput.addEventListener('keydown', function(event) {
     return;
   }
 
+  if (
+    ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(event.key)
+  ) {
+    beginArrowMovement(event);
+    clearPhysicalRomanComposition();
+    return;
+  }
+
+  clearArrowMovement();
   const language = languagePicker.value;
   if (language !== 'english' && !event.altKey && /^[a-z]$/i.test(event.key)) {
     event.preventDefault();
@@ -2037,7 +2418,16 @@ keyInput.addEventListener('keydown', function(event) {
   }
 });
 
-wordTranslationInput.addEventListener('keydown', function(event) {
+translationEditorEntries.addEventListener('focusin', function(event) {
+  if (event.target instanceof HTMLInputElement) {
+    activeTranslationInput = event.target;
+  }
+});
+translationEditorEntries.addEventListener('keydown', function(event) {
+  const input = event.target;
+  if (!(input instanceof HTMLInputElement)) {
+    return;
+  }
   if (event.isComposing) {
     clearPhysicalRomanComposition();
     return;
@@ -2046,7 +2436,7 @@ wordTranslationInput.addEventListener('keydown', function(event) {
   const language = languagePicker.value;
   if (language !== 'english' && !event.altKey && /^[a-z]$/i.test(event.key)) {
     event.preventDefault();
-    insertPhysicalRomanLetter(event.key.toLowerCase(), language, wordTranslationInput);
+    insertPhysicalRomanLetter(event.key.toLowerCase(), language, input);
     return;
   }
 
@@ -2054,7 +2444,7 @@ wordTranslationInput.addEventListener('keydown', function(event) {
     language !== 'english' &&
     event.key === 'Backspace' &&
     !event.altKey &&
-    deletePhysicalRomanLetter(wordTranslationInput)
+    deletePhysicalRomanLetter(input)
   ) {
     event.preventDefault();
     return;
@@ -2064,7 +2454,7 @@ wordTranslationInput.addEventListener('keydown', function(event) {
     clearPhysicalRomanComposition();
   }
 });
-wordTranslationInput.addEventListener('blur', clearPhysicalRomanComposition);
+translationEditorEntries.addEventListener('focusout', clearPhysicalRomanComposition);
 
 let filteredShlokaState = null;
 const circleColors = new Map();
@@ -2091,47 +2481,132 @@ const loadShlokasStatus = document.getElementById('shloka-load-status');
 const closeTextButton = document.getElementById('close-text-button');
 const loadFilesButton = document.getElementById('load-files-button');
 const associatedGlossaryFileInput = document.getElementById('associated-glossary-file-input');
-const searchShlokasStatus = document.getElementById('shloka-search-status');
 const filterShlokasStatus = document.getElementById('shloka-filter-status');
 const shlokaFilterNumberInput = document.getElementById('shloka-filter-number');
 const shlokaFilterColorSelect = document.getElementById('shloka-filter-color');
 const shlokaFilterListInput = document.getElementById('shloka-filter-list');
 const shlokaFilterListSuggestions = document.getElementById('shloka-filter-list-suggestions');
+const shlokaSearchQueryInput = document.getElementById('shloka-search-query');
 let selectedFilterFavoriteListId = null;
 let activeFilterFavoriteListSuggestion = -1;
+shlokaFilterColorSelect.addEventListener('change', function() {
+  shlokaFilterColorSelect.classList.toggle(
+    'shloka-filter-color-placeholder',
+    !shlokaFilterColorSelect.value
+  );
+});
+[
+  shlokaSearchQueryInput,
+  shlokaFilterNumberInput,
+  shlokaFilterListInput
+].forEach(function(input) {
+  input.addEventListener('focus', function() {
+    activeKeyboardInput = input;
+  });
+});
+[searchShlokasDialog, filterShlokasDialog].forEach(function(dialog) {
+  dialog.addEventListener('close', function() {
+    if (dialog.contains(activeKeyboardInput)) {
+      activeKeyboardInput = null;
+    }
+  });
+});
 const translationEditorDialog = document.getElementById('translation-editor-dialog');
-const translationEditorWord = document.getElementById('translation-editor-word');
-const translationEditorLabel = document.getElementById('translation-editor-label');
+const translationEditorShloka = document.getElementById('translation-editor-shloka');
 const translationEditorStatus = document.getElementById('translation-editor-status');
 const glossaryStatus = document.getElementById('glossary-status');
-let editingTranslationWord = '';
 let editingTranslationLanguage = '';
 
-function openWordTranslationEditor(word) {
-  if (!Object.prototype.hasOwnProperty.call(translationLanguageNames, translationLanguage)) {
+function positionTranslationEditorDialog() {
+  const viewerRowElement = document.getElementById('vrow');
+  const viewerRow = viewerRowElement.getBoundingClientRect();
+  const keyboard = document.querySelector('.keyboard-grid').getBoundingClientRect();
+  const keyboardControls = document.querySelector('.keyboard-controls').getBoundingClientRect();
+  const keyboardWidth = Math.max(keyboard.width, keyboardControls.width);
+  const popupWidth = Math.min(420, window.innerWidth - 24, keyboardWidth);
+  const exclusionTop = viewerRowElement.getClientRects().length ?
+    viewerRow.top : keyboardControls.top;
+
+  translationEditorDialog.style.width = `${Math.max(1, popupWidth)}px`;
+  translationEditorDialog.style.maxHeight = `${Math.max(0, exclusionTop - 14)}px`;
+  translationEditorDialog.style.top = '8px';
+  const popupHeight = translationEditorDialog.getBoundingClientRect().height;
+  translationEditorDialog.style.top =
+    `${Math.max(8, exclusionTop - popupHeight - 6)}px`;
+}
+
+function getGlossaryWords(text) {
+  const wordPattern = /[\p{L}\p{M}]+(?:[-‐‑][\p{L}\p{M}]+)*/gu;
+  const words = new Set();
+  let match;
+  while ((match = wordPattern.exec(text))) {
+    words.add(normalizeGlossaryWord(match[0]));
+  }
+  return Array.from(words);
+}
+
+function openWordTranslationEditor(word, lineIndex) {
+  if (
+    translationEditorDialog.open ||
+    !Object.prototype.hasOwnProperty.call(translationLanguageNames, translationLanguage)
+  ) {
     return;
   }
 
-  editingTranslationWord = normalizeGlossaryWord(word);
+  const shloka = findNumberedShlokas(keyInput.value).find(function(candidate) {
+    return lineIndex >= candidate.startLineIndex && lineIndex <= candidate.markerLineIndex;
+  });
+  if (!shloka) {
+    return;
+  }
+
   editingTranslationLanguage = translationLanguage;
   const languageName = translationLanguageNames[translationLanguage];
-  translationEditorWord.textContent = editingTranslationWord;
-  translationEditorLabel.textContent = `${languageName} translation`;
+  translationEditorShloka.textContent =
+    `Shloka ${createVerseId(shloka.chapterNumber, shloka.number)} — ${languageName} translations`;
   translationEditorStatus.textContent = '';
-  wordTranslationInput.lang = translationLanguage;
-  wordTranslationInput.value =
-    translationGlossary[translationLanguage][editingTranslationWord] || '';
-  document.getElementById('remove-word-translation').hidden =
-    !translationGlossary[translationLanguage][editingTranslationWord];
+  const entries = document.createDocumentFragment();
+  getGlossaryWords(shloka.text).forEach(function(shlokaWord) {
+    const row = document.createElement('label');
+    row.className = 'translation-editor-entry';
+    const wordLabel = document.createElement('span');
+    wordLabel.textContent = shlokaWord;
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.className = 'translation-editor-input';
+    input.dataset.translationWord = shlokaWord;
+    input.lang = translationLanguage;
+    input.setAttribute('inputmode', 'none');
+    input.autocomplete = 'off';
+    input.setAttribute('aria-label', `${languageName} translation for ${shlokaWord}`);
+    input.value = translationGlossary[translationLanguage][shlokaWord] || '';
+    row.append(wordLabel, input);
+    entries.appendChild(row);
+  });
+  translationEditorEntries.replaceChildren(entries);
   setKeyboardScript(
     translationLanguage === 'en' ? 'english' :
       translationLanguage === 'hi' ? 'sanskrit' : 'bangla'
   );
   activeNotesVerseId = null;
-  activeTranslationInput = wordTranslationInput;
+  activeTranslationInput =
+    Array.from(translationEditorEntries.querySelectorAll('.translation-editor-input'))
+      .find(function(input) {
+        return input.dataset.translationWord === normalizeGlossaryWord(word);
+      }) ||
+    translationEditorEntries.querySelector('.translation-editor-input');
   translationEditorDialog.show();
-  wordTranslationInput.focus();
+  positionTranslationEditorDialog();
+  if (activeTranslationInput) {
+    activeTranslationInput.focus();
+  }
 }
+
+window.addEventListener('resize', function() {
+  if (translationEditorDialog.open) {
+    positionTranslationEditorDialog();
+  }
+});
 
 function normalizeFavoriteVerseId(value) {
   if (typeof value !== 'string') {
@@ -2171,10 +2646,14 @@ function parseAppData(data) {
     Object.keys(entries).forEach(function(word) {
       const translation = entries[word];
       const normalizedWord = normalizeGlossaryWord(word);
-      if (!normalizedWord || typeof translation !== 'string' || !translation.trim()) {
+      if (!normalizedWord || typeof translation !== 'string') {
         throw new Error(`Invalid ${language} glossary entry for "${word}".`);
       }
-      translations[language][normalizedWord] = translation.trim();
+      const normalizedTranslation = normalizeTranslationList(translation);
+      if (!normalizedTranslation) {
+        throw new Error(`Invalid ${language} glossary entry for "${word}".`);
+      }
+      translations[language][normalizedWord] = normalizedTranslation;
     });
   });
 
@@ -2472,32 +2951,47 @@ async function saveGlossaryAfterEdit() {
   await saveAppDataAfterChange();
 }
 
-async function commitWordTranslation(removeTranslation) {
-  if (!editingTranslationWord || !editingTranslationLanguage) {
+async function commitWordTranslation() {
+  if (!editingTranslationLanguage) {
     return;
   }
-  const translation = wordTranslationInput.value.trim();
-  if (!removeTranslation && !translation) {
-    translationEditorStatus.textContent = 'Enter a translation or choose Remove.';
+  const inputs = Array.from(
+    translationEditorEntries.querySelectorAll('.translation-editor-input')
+  );
+  const updates = inputs.map(function(input) {
+    return {
+      word: input.dataset.translationWord,
+      translation: normalizeTranslationList(input.value)
+    };
+  }).filter(function(entry) {
+    return entry.translation;
+  });
+  if (!updates.length) {
+    translationEditorStatus.textContent = 'Enter at least one translation.';
     return;
   }
 
-  if (removeTranslation) {
-    delete translationGlossary[editingTranslationLanguage][editingTranslationWord];
-  } else {
-    translationGlossary[editingTranslationLanguage][editingTranslationWord] = translation;
-  }
+  updates.forEach(function(entry) {
+    translationGlossary[editingTranslationLanguage][entry.word] = entry.translation;
+  });
   updateTransliteration();
   await saveGlossaryAfterEdit();
-  translationEditorStatus.textContent = glossaryStatus.textContent;
-  document.getElementById('remove-word-translation').hidden =
-    !translationGlossary[editingTranslationLanguage][editingTranslationWord];
-  wordTranslationInput.focus();
+  translationEditorDialog.close();
 }
 
 function openShlokaDialog(dialog) {
   if (!dialog.open) {
-    dialog.showModal();
+    if (dialog === searchShlokasDialog || dialog === filterShlokasDialog) {
+      setKeyboardMinimized(false);
+      const viewerRowTop = document.getElementById('vrow')
+        .getBoundingClientRect().top;
+      dialog.style.maxHeight = `${Math.max(0, viewerRowTop - 14)}px`;
+      dialog.show();
+      const dialogHeight = dialog.getBoundingClientRect().height;
+      dialog.style.top = `${Math.max(8, viewerRowTop - dialogHeight - 6)}px`;
+    } else {
+      dialog.showModal();
+    }
   }
 }
 
@@ -2532,15 +3026,168 @@ function openShlokaNotes(circle) {
   }
 }
 
-textPaneDisplay.addEventListener('click', function(event) {
+function getSourceIndexAtPoint(x, y, sourceLine) {
+  let node = null;
+  let offset = 0;
+  if (typeof document.caretPositionFromPoint === 'function') {
+    const position = document.caretPositionFromPoint(x, y);
+    if (position) {
+      node = position.offsetNode;
+      offset = position.offset;
+    }
+  } else if (typeof document.caretRangeFromPoint === 'function') {
+    const range = document.caretRangeFromPoint(x, y);
+    if (range) {
+      node = range.startContainer;
+      offset = range.startOffset;
+    }
+  }
+
+  if (node && node.nodeType === Node.TEXT_NODE) {
+    const textStart = sourceTextNodeOffsets.get(node);
+    if (typeof textStart === 'number') {
+      return textStart + Math.min(offset, node.textContent.length);
+    }
+  }
+  const lineStart = Number(sourceLine.dataset.sourceStartIndex);
+  return Number.isFinite(lineStart) ? lineStart : null;
+}
+
+let activeSourcePointer = null;
+textPaneDisplay.addEventListener('pointerdown', function(event) {
+  const target = event.target instanceof Element ? event.target : null;
+  const sourceLine = target && target.closest('.source-line');
+  if (!sourceLine || target.closest('.shloka-number-circle')) {
+    return;
+  }
+
+  clearArrowMovement();
+  const sourceIndex = getSourceIndexAtPoint(
+    event.clientX,
+    event.clientY,
+    sourceLine
+  );
+  if (sourceIndex === null) {
+    return;
+  }
+
+  event.preventDefault();
+  activeSourcePointer = {
+    pointerId: event.pointerId,
+    anchorIndex: sourceIndex,
+    focusIndex: sourceIndex,
+    sourceLine: sourceLine
+  };
+  if (typeof sourceLine.setPointerCapture === 'function') {
+    sourceLine.setPointerCapture(event.pointerId);
+  }
+});
+
+textPaneDisplay.addEventListener('pointermove', function(event) {
+  if (!activeSourcePointer || event.pointerId !== activeSourcePointer.pointerId) {
+    return;
+  }
+  const target = document.elementFromPoint(event.clientX, event.clientY);
+  const sourceLine = target instanceof Element ?
+    target.closest('.source-line') : null;
+  if (!sourceLine) {
+    return;
+  }
+  const sourceIndex = getSourceIndexAtPoint(
+    event.clientX,
+    event.clientY,
+    sourceLine
+  );
+  if (sourceIndex !== null) {
+    activeSourcePointer.focusIndex = sourceIndex;
+  }
+});
+
+textPaneDisplay.addEventListener('pointerup', function(event) {
+  if (!activeSourcePointer || event.pointerId !== activeSourcePointer.pointerId) {
+    return;
+  }
+  const target = document.elementFromPoint(event.clientX, event.clientY);
+  const sourceLine = target instanceof Element ?
+    target.closest('.source-line') : activeSourcePointer.sourceLine;
+  const sourceIndex = sourceLine ? getSourceIndexAtPoint(
+    event.clientX,
+    event.clientY,
+    sourceLine
+  ) : null;
+  if (sourceIndex !== null) {
+    activeSourcePointer.focusIndex = sourceIndex;
+  }
+  const selectionStart = Math.min(
+    activeSourcePointer.anchorIndex,
+    activeSourcePointer.focusIndex
+  );
+  const selectionEnd = Math.max(
+    activeSourcePointer.anchorIndex,
+    activeSourcePointer.focusIndex
+  );
+  const selectionDirection = activeSourcePointer.focusIndex <
+    activeSourcePointer.anchorIndex ? 'backward' : 'forward';
+  activeSourcePointer = null;
+  keyInput.setSelectionRange(selectionStart, selectionEnd, selectionDirection);
+  if (document.activeElement !== keyInput) {
+    keyInput.focus({ preventScroll: true });
+  } else {
+    updateTransliteration();
+  }
+  lastKeyInputState = captureKeyInputState();
+});
+
+textPaneDisplay.addEventListener('pointercancel', function(event) {
+  if (activeSourcePointer && event.pointerId === activeSourcePointer.pointerId) {
+    activeSourcePointer = null;
+  }
+});
+
+textPaneDisplay.addEventListener('dblclick', function(event) {
   const translationWord = event.target instanceof Element ?
     event.target.closest('.translation-word') : null;
   if (translationWord) {
     event.preventDefault();
-    openWordTranslationEditor(translationWord.dataset.translationWord);
+    const line = translationWord.closest('.text-line');
+    openWordTranslationEditor(
+      translationWord.dataset.translationWord,
+      Number(line && line.dataset.lineIndex)
+    );
+    return;
+  }
+});
+
+let lastTranslationTouch = null;
+textPaneDisplay.addEventListener('pointerup', function(event) {
+  if (event.pointerType !== 'touch') {
+    return;
+  }
+  const translationWord = event.target instanceof Element ?
+    event.target.closest('.translation-word') : null;
+  if (!translationWord) {
+    lastTranslationTouch = null;
     return;
   }
 
+  const now = Date.now();
+  if (
+    lastTranslationTouch &&
+    lastTranslationTouch.word === translationWord &&
+    now - lastTranslationTouch.time <= 500
+  ) {
+    lastTranslationTouch = null;
+    const line = translationWord.closest('.text-line');
+    openWordTranslationEditor(
+      translationWord.dataset.translationWord,
+      Number(line && line.dataset.lineIndex)
+    );
+    return;
+  }
+  lastTranslationTouch = { word: translationWord, time: now };
+});
+
+textPaneDisplay.addEventListener('click', function(event) {
   const circle = event.target instanceof Element ?
     event.target.closest('.shloka-number-circle') : null;
   if (!circle) {
@@ -2550,6 +3197,21 @@ textPaneDisplay.addEventListener('click', function(event) {
   openShlokaNotes(circle);
 });
 textPaneDisplay.addEventListener('keydown', function(event) {
+  const translationWord = event.target instanceof Element ?
+    event.target.closest('.translation-word') : null;
+  if (
+    translationWord &&
+    (event.key === 'Enter' || event.key === ' ')
+  ) {
+    event.preventDefault();
+    const line = translationWord.closest('.text-line');
+    openWordTranslationEditor(
+      translationWord.dataset.translationWord,
+      Number(line && line.dataset.lineIndex)
+    );
+    return;
+  }
+
   const circle = event.target instanceof Element ?
     event.target.closest('.shloka-number-circle') : null;
   if (circle && (event.key === 'Enter' || event.key === ' ')) {
@@ -2561,15 +3223,11 @@ textPaneDisplay.addEventListener('keydown', function(event) {
 translationEditorDialog.addEventListener('close', function() {
   activeTranslationInput = null;
   activeNotesVerseId = null;
-  editingTranslationWord = '';
   editingTranslationLanguage = '';
   clearPhysicalRomanComposition();
 });
 document.getElementById('save-word-translation').addEventListener('click', function() {
-  void commitWordTranslation(false);
-});
-document.getElementById('remove-word-translation').addEventListener('click', function() {
-  void commitWordTranslation(true);
+  void commitWordTranslation();
 });
 function extractJsonShlokaText(data) {
   if (typeof data === 'string') {
@@ -2689,6 +3347,7 @@ function extractShlokaText(source, contentType, nameHint, importedCircleColors) 
 function clearShlokaFilter() {
   shlokaFilterNumberInput.value = '';
   shlokaFilterColorSelect.value = '';
+  shlokaFilterColorSelect.classList.add('shloka-filter-color-placeholder');
   shlokaFilterListInput.value = '';
   selectedFilterFavoriteListId = null;
   hideFavoriteListSuggestions();
@@ -2831,6 +3490,10 @@ function appendShlokaText(source, importedCircleColors) {
   });
   keyInput.setSelectionRange(keyInput.value.length, keyInput.value.length);
   recordKeyInputChange(previousState);
+  shlokaFitEnabled = false;
+  window.clearTimeout(fitShlokaTimer);
+  fitShlokaTimer = 0;
+  setShlokaFontSize(16);
   updateTransliteration();
 }
 
@@ -3050,41 +3713,31 @@ document.getElementById('shloka-file').addEventListener('change', function(event
 });
 
 document.getElementById('search-shlokas-button').addEventListener('click', function() {
-  searchShlokasStatus.textContent = '';
+  activeSearchQuery = shlokaSearchQueryInput.value.trim();
+  activeSearchMatchIndex = 0;
   openShlokaDialog(searchShlokasDialog);
-  document.getElementById('shloka-search-query').focus();
+  updateTransliteration();
+  shlokaSearchQueryInput.focus();
 });
 
-document.getElementById('find-shloka-match').addEventListener('click', function() {
-  const query = document.getElementById('shloka-search-query').value.trim();
-  if (!query) {
-    searchShlokasStatus.textContent = 'Enter text or a shloka number to search.';
-    return;
-  }
-
-  const text = keyInput.value;
-  const start = keyInput.selectionEnd;
-  const normalizedText = text.toLocaleLowerCase();
-  const normalizedQuery = query.toLocaleLowerCase();
-  let matchIndex = normalizedText.indexOf(normalizedQuery, start);
-  if (matchIndex === -1 && start > 0) {
-    matchIndex = normalizedText.indexOf(normalizedQuery);
-  }
-  if (matchIndex === -1) {
-    searchShlokasStatus.textContent = `No match found for “${query}”.`;
-    return;
-  }
-
-  keyInput.focus();
-  keyInput.setSelectionRange(matchIndex, matchIndex + query.length);
+shlokaSearchQueryInput.addEventListener('input', function() {
+  activeSearchQuery = shlokaSearchQueryInput.value.trim();
+  activeSearchMatchIndex = 0;
   updateTransliteration();
-  searchShlokasStatus.textContent = `Selected “${query}”. Find next to continue searching.`;
+});
+
+document.getElementById('previous-shloka-match').addEventListener('click', function() {
+  navigateSearchMatches(-1);
+});
+
+document.getElementById('next-shloka-match').addEventListener('click', function() {
+  navigateSearchMatches(1);
 });
 
 filterShlokasButton.addEventListener('click', function() {
   filterShlokasStatus.textContent = '';
   openShlokaDialog(filterShlokasDialog);
-  document.getElementById('shloka-filter-number').focus();
+  shlokaFilterNumberInput.focus();
 });
 
 function hideFavoriteListSuggestions() {
@@ -3288,9 +3941,30 @@ function parseShlokaNumberFilter(value) {
   }
   return value.split(',').map(function(rawTerm) {
     const term = rawTerm.trim();
-    const parts = term.split('.');
+    const stepParts = term.split(':');
     if (
       !term ||
+      stepParts.length > 2 ||
+      stepParts.some(function(part) { return !part.trim(); })
+    ) {
+      throw new Error('Use at most one colon and provide a pattern and step size, such as *:2.');
+    }
+    let step = 1;
+    if (stepParts.length === 2) {
+      const stepText = normalizeShlokaNumber(stepParts[1]).replace(/\s/g, '');
+      const stepValue = Number(stepText);
+      if (
+        !/^\d+$/.test(stepText) ||
+        !Number.isSafeInteger(stepValue) ||
+        stepValue < 1
+      ) {
+        throw new Error('Step sizes must be positive whole numbers, such as *:2.');
+      }
+      step = stepValue;
+    }
+
+    const parts = stepParts[0].split('.');
+    if (
       parts.length > 2 ||
       parts.some(function(part) { return !part.trim(); })
     ) {
@@ -3299,12 +3973,14 @@ function parseShlokaNumberFilter(value) {
     if (parts.length === 1) {
       return {
         chapter: null,
-        verse: parseShlokaNumberSegment(parts[0])
+        verse: parseShlokaNumberSegment(parts[0]),
+        step: step
       };
     }
     return {
       chapter: parseShlokaNumberSegment(parts[0]),
-      verse: parseShlokaNumberSegment(parts[1])
+      verse: parseShlokaNumberSegment(parts[1]),
+      step: step
     };
   });
 }
@@ -3318,14 +3994,21 @@ function numberMatchesSegment(number, pattern) {
   return pattern.expression.test(normalized);
 }
 
-function shlokaMatchesNumberFilter(shloka, patterns, currentChapterHeading) {
-  return patterns.some(function(pattern) {
+function shlokaMatchesNumberFilter(shloka, patterns, currentChapterHeading, matchCounts) {
+  let matches = false;
+  patterns.forEach(function(pattern, index) {
     const chapterMatches = pattern.chapter === null ?
       (chapterLineIndexes.length === 0 ||
         (currentChapterHeading && shloka.chapterText === currentChapterHeading)) :
       numberMatchesSegment(shloka.chapterNumber, pattern.chapter);
-    return chapterMatches && numberMatchesSegment(shloka.number, pattern.verse);
+    if (chapterMatches && numberMatchesSegment(shloka.number, pattern.verse)) {
+      matchCounts[index] += 1;
+      if ((matchCounts[index] - 1) % pattern.step === 0) {
+        matches = true;
+      }
+    }
   });
+  return matches;
 }
 
 function findNumberedShlokas(text) {
@@ -3446,9 +4129,15 @@ document.getElementById('apply-shloka-filter').addEventListener('click', functio
   const favoriteListVerses = selectedFavoriteList ?
     new Set(selectedFavoriteList.verses) :
     null;
+  const numberPatternMatchCounts = numberPatterns.map(function() { return 0; });
   const matches = findNumberedShlokas(originalState.value).filter(function(shloka) {
     const numberMatches = !numberPatterns.length ||
-      shlokaMatchesNumberFilter(shloka, numberPatterns, currentChapterHeading);
+      shlokaMatchesNumberFilter(
+        shloka,
+        numberPatterns,
+        currentChapterHeading,
+        numberPatternMatchCounts
+      );
     const color = circleColors.get(shloka.circleKey);
     const colorMatches = !selectedColor ||
       (selectedColor === 'uncolored' ? !color : color === selectedColor);

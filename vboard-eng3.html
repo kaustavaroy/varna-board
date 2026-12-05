@@ -121,6 +121,7 @@ modifications.
     background: transparent;
     color: transparent;
     caret-color: transparent;
+    cursor: text;
     font: inherit;
     line-height: 1.25;
     resize: none;
@@ -357,6 +358,15 @@ modifications.
   .shloka-dialog::backdrop {
     background: rgba(0, 0, 0, 0.55);
   }
+  #shloka-search-dialog,
+  #shloka-filter-dialog {
+    position: fixed;
+    top: 8px;
+    left: 50%;
+    z-index: 1001;
+    margin: 0;
+    transform: translateX(-50%);
+  }
   .dialog-header {
     display: flex;
     align-items: center;
@@ -395,6 +405,40 @@ modifications.
     outline: 2px solid currentColor;
     outline-offset: 2px;
   }
+  .dialog-header-actions {
+    display: flex;
+    flex: 0 0 auto;
+    align-items: center;
+    gap: 4px;
+  }
+  .shloka-dialog .dialog-icon-button {
+    display: grid;
+    flex: 0 0 30px;
+    width: 30px;
+    height: 30px;
+    place-items: center;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    color: inherit;
+    cursor: pointer;
+  }
+  .dialog-icon-button svg {
+    display: block;
+    width: 20px;
+    height: 20px;
+    fill: none;
+    stroke: currentColor;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    stroke-width: 2;
+  }
+  .dialog-icon-button:focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: 2px;
+  }
   .shloka-dialog label {
     display: block;
     margin: 10px 0 4px;
@@ -406,17 +450,109 @@ modifications.
     padding: 5px 8px;
     box-sizing: border-box;
   }
+  #shloka-search-dialog .dialog-header {
+    margin-bottom: 8px;
+  }
+  #shloka-search-dialog .dialog-header h2 {
+    font-variant-numeric: tabular-nums;
+  }
+  .shloka-search-header-controls {
+    display: flex;
+    min-width: 0;
+    align-items: center;
+    gap: 8px;
+  }
+  .shloka-search-row {
+    position: relative;
+    width: 100%;
+  }
+  .shloka-dialog .shloka-search-row > input {
+    width: 100%;
+    min-width: 0;
+    min-height: 36px;
+    padding: 5px 8px 5px 34px;
+  }
+  .shloka-search-icon {
+    position: absolute;
+    top: 50%;
+    left: 10px;
+    width: 16px;
+    height: 16px;
+    transform: translateY(-50%);
+    fill: none;
+    stroke: #888;
+    stroke-linecap: round;
+    stroke-width: 2;
+    pointer-events: none;
+  }
+  .shloka-dialog .shloka-search-navigation button {
+    display: grid;
+    flex: 0 0 24px;
+    width: 24px;
+    height: 28px;
+    place-items: center;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: white;
+    cursor: pointer;
+  }
+  .shloka-search-navigation svg {
+    display: block;
+    width: 16px;
+    height: 16px;
+    fill: currentColor;
+  }
+  .shloka-search-navigation button:not(:disabled) svg {
+    filter: drop-shadow(0 0 2px rgba(255, 255, 255, 0.8));
+  }
+  .shloka-search-navigation {
+    display: flex;
+    align-items: center;
+    gap: 3px;
+  }
+  .shloka-search-navigation button:disabled {
+    color: #aaa;
+    cursor: default;
+  }
   .shloka-dialog select {
     width: 100%;
     min-height: 34px;
     padding: 5px 8px;
     box-sizing: border-box;
   }
-  .shloka-filter-help {
-    margin: 6px 0;
-    color: #ddd;
-    font-size: 11px;
-    line-height: 1.35;
+  .shloka-filter-dialog-header {
+    justify-content: flex-end;
+    margin-bottom: 8px;
+  }
+  .shloka-filter-field {
+    position: relative;
+  }
+  .shloka-filter-field + .shloka-filter-field {
+    margin-top: 8px;
+  }
+  .shloka-filter-field-icon {
+    position: absolute;
+    top: 50%;
+    left: 10px;
+    z-index: 1;
+    width: 16px;
+    height: 16px;
+    transform: translateY(-50%);
+    fill: none;
+    stroke: #888;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    stroke-width: 1.8;
+    pointer-events: none;
+  }
+  .shloka-dialog .shloka-filter-field > input,
+  .shloka-dialog .shloka-filter-field > select {
+    padding-left: 34px;
+  }
+  .shloka-dialog select.shloka-filter-color-placeholder {
+    color: #888;
   }
   .shloka-filter-list-picker {
     position: relative;
@@ -457,6 +593,27 @@ modifications.
     margin: 8px 4px 0 0;
     padding: 6px 10px;
   }
+  .shloka-filter-actions {
+    display: flex;
+    gap: 8px;
+  }
+  .shloka-dialog .shloka-filter-action {
+    display: grid;
+    width: 36px;
+    height: 36px;
+    place-items: center;
+    margin: 8px 0 0;
+    padding: 6px;
+  }
+  .shloka-filter-action svg {
+    width: 20px;
+    height: 20px;
+    fill: none;
+    stroke: currentColor;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    stroke-width: 2;
+  }
   .shloka-dialog .dialog-close-button {
     margin: 0;
     padding: 0;
@@ -474,8 +631,28 @@ modifications.
     text-align: left;
     color: var(--shloka-ink);
   }
+  .source-line {
+    pointer-events: auto;
+    cursor: text;
+  }
   .text-line.chapter-line .source-line {
     font-weight: 800;
+  }
+  .chapter-separator {
+    display: block;
+    width: 82%;
+    height: 2px;
+    margin: 0.675em auto;
+    background: linear-gradient(
+      90deg,
+      transparent,
+      rgba(15, 60, 240, 0.35) 18%,
+      rgba(15, 60, 240, 0.35) 82%,
+      transparent
+    );
+  }
+  .text-line.chapter-spacing-line {
+    display: none;
   }
   .text-line.speaker-line .source-line,
   .text-line.speaker-line .transliteration-line,
@@ -641,6 +818,15 @@ modifications.
     vertical-align: -0.1em;
     animation: text-caret-blink 1s steps(2, start) infinite;
   }
+  .shloka-search-match {
+    border-radius: 2px;
+    background: #ffe66d;
+    color: #111;
+  }
+  .shloka-search-match.current-search-match {
+    outline: 2px solid #ef7d00;
+    outline-offset: 1px;
+  }
   @keyframes text-caret-blink {
     to {
       visibility: hidden;
@@ -703,21 +889,26 @@ modifications.
     font-size: 1.1em;
     font-weight: 700;
   }
+  .shloka-dialog .translation-editor-entry {
+    display: grid;
+    grid-template-columns: minmax(5em, 1fr) minmax(0, 1.5fr);
+    align-items: center;
+    gap: 8px;
+    margin: 0 0 8px;
+  }
+  .translation-editor-entry input {
+    min-width: 0;
+  }
   #translation-editor-dialog {
     position: fixed;
     z-index: 1000;
     top: 12px;
     left: 50%;
+    width: min(420px, calc(100vw - 24px));
     max-height: calc(100vh - 24px);
     margin: 0;
     overflow: auto;
     transform: translateX(-50%);
-  }
-  .translation-editor-actions {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: flex-end;
-    gap: 6px;
   }
   .view_row{
     display: flex;
@@ -838,7 +1029,25 @@ modifications.
   #valt {
     text-align: center;
     line-height: 36px;
-	color: white;
+    display: grid;
+    flex: 0 0 36px;
+    width: 36px;
+    height: 36px;
+    place-items: center;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: transparent;
+    color: white;
+    font: inherit;
+    cursor: pointer;
+  }
+  #valt:hover, #valt[aria-pressed="true"] {
+    background: rgba(255, 255, 255, 0.16);
+  }
+  #valt:focus-visible {
+    outline: 2px solid white;
+    outline-offset: 2px;
   }
   :root {
     --grey: rgba(77,77,77,0.9);
@@ -854,7 +1063,8 @@ modifications.
 </head>
 <body>
   <div class="text-pane">
-    <textarea id="keyinput" class="keyboard-input" name="keyinput" aria-label="Typed text" spellcheck="false"></textarea>
+    <textarea id="keyinput" class="keyboard-input" name="keyinput" aria-label="Typed text"
+      inputmode="none" spellcheck="false"></textarea>
     <div id="text-pane-display" aria-hidden="true"></div>
     <div class="shloka-toolbar" role="toolbar" aria-label="Shloka tools">
       <div class="shloka-scroll-control">
@@ -920,7 +1130,9 @@ modifications.
   <div id="vrow" class="view_row">
     <div id="vsel" class="vsel"></div>
     <div id="vput"></div>
-    <div id="valt"></div>
+    <button id="valt" type="button" aria-controls="text-pane-display"
+      aria-label="Show transliteration and translation" aria-pressed="false"
+      title="Show transliteration and translation">...</button>
   </div>
   <div id="virtual-keyboard" class="keyboard-grid">  
 	  <!--         1/j	9/g	y/w	t/d	h/l	p/b	f/v
@@ -1024,24 +1236,28 @@ modifications.
     </div>
   </dialog>
   <dialog id="translation-editor-dialog" class="shloka-dialog"
-    aria-label="Edit word translation">
+    aria-label="Edit translations for a shloka">
     <div class="dialog-header">
-      <h2>Edit word translation</h2>
-      <button class="dialog-close-button" type="button" aria-label="Close translation editor"
-        title="Close translation editor">
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <path d="m6 6 12 12M18 6 6 18"></path>
-        </svg>
-      </button>
+      <h2>Edit shloka translations</h2>
+      <div class="dialog-header-actions">
+        <button id="save-word-translation" class="dialog-icon-button" type="button"
+          aria-label="Save translations" title="Save translations">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M5 3h12l4 4v14H3V3h2z"></path>
+            <path d="M7 3v6h10V3M7 21v-7h10v7"></path>
+          </svg>
+        </button>
+        <button class="dialog-close-button" type="button" aria-label="Close translation editor"
+          title="Close translation editor">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="m6 6 12 12M18 6 6 18"></path>
+          </svg>
+        </button>
+      </div>
     </div>
-    <p id="translation-editor-word" class="translation-editor-word"></p>
-    <label id="translation-editor-label" for="word-translation-input"></label>
-    <input id="word-translation-input" type="text" autocomplete="off">
+    <p id="translation-editor-shloka" class="translation-editor-word"></p>
+    <div id="translation-editor-entries" class="translation-editor-entries"></div>
     <p id="translation-editor-status" class="shloka-dialog-status" role="status" aria-live="polite"></p>
-    <div class="translation-editor-actions">
-      <button id="remove-word-translation" type="button">Remove</button>
-      <button id="save-word-translation" type="button">Save</button>
-    </div>
   </dialog>
   <dialog id="shloka-load-dialog" class="shloka-dialog" aria-label="Load shlokas">
     <div class="dialog-header">
@@ -1067,7 +1283,24 @@ modifications.
   </dialog>
   <dialog id="shloka-search-dialog" class="shloka-dialog" aria-label="Search shlokas">
     <div class="dialog-header">
-      <h2>Search text or number</h2>
+      <div class="shloka-search-header-controls">
+        <h2 id="shloka-search-status" role="status" aria-live="polite"
+          aria-label="Search match position">0/0</h2>
+        <div class="shloka-search-navigation">
+          <button id="previous-shloka-match" type="button" aria-label="Previous match"
+            title="Previous match" disabled>
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M15 4 5 12l10 8z"></path>
+            </svg>
+          </button>
+          <button id="next-shloka-match" type="button" aria-label="Next match"
+            title="Next match" disabled>
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="m9 4 10 8-10 8z"></path>
+            </svg>
+          </button>
+        </div>
+      </div>
       <button class="dialog-close-button" type="button" aria-label="Close search dialog"
         title="Close search dialog">
         <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -1075,14 +1308,18 @@ modifications.
         </svg>
       </button>
     </div>
-    <label for="shloka-search-query">Search in the text area</label>
-    <input id="shloka-search-query" type="search" autocomplete="off">
-    <button id="find-shloka-match" type="button">Find next</button>
-    <p id="shloka-search-status" class="shloka-dialog-status" role="status" aria-live="polite"></p>
+    <div class="shloka-search-row">
+      <svg class="shloka-search-icon" viewBox="0 0 24 24" aria-hidden="true">
+        <circle cx="10.8" cy="10.8" r="6.8"></circle>
+        <path d="m16 16 5 5"></path>
+      </svg>
+      <input id="shloka-search-query" type="search" inputmode="none"
+        aria-label="Search all visible shloka text"
+        placeholder="Search text or number" autocomplete="off">
+    </div>
   </dialog>
   <dialog id="shloka-filter-dialog" class="shloka-dialog" aria-label="Filter shlokas">
-    <div class="dialog-header">
-      <h2>Filter shlokas</h2>
+    <div class="dialog-header shloka-filter-dialog-header">
       <button class="dialog-close-button" type="button" aria-label="Close filter dialog"
         title="Close filter dialog">
         <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -1090,36 +1327,58 @@ modifications.
         </svg>
       </button>
     </div>
-    <label for="shloka-filter-number">Shloka number pattern</label>
-    <input id="shloka-filter-number" type="text" inputmode="text"
-      placeholder="1, 3-5, *.1, ?.2" autocomplete="off">
-    <label for="shloka-filter-list">Favorite list name</label>
-    <div class="shloka-filter-list-picker">
-      <input id="shloka-filter-list" type="text" role="combobox" aria-autocomplete="list"
+    <div class="shloka-filter-field">
+      <svg class="shloka-filter-field-icon" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M9 3 7 21M17 3l-2 18M4 9h16M3 15h16"></path>
+      </svg>
+      <input id="shloka-filter-number" type="text" inputmode="none"
+        aria-label="Shloka number pattern" placeholder="1, 3-5, *:2, *.1:2" autocomplete="off">
+    </div>
+    <div class="shloka-filter-list-picker shloka-filter-field">
+      <svg class="shloka-filter-field-icon" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-2.9-5.6 2.9 1.1-6.2L3 9.6l6.2-.9z"></path>
+      </svg>
+      <input id="shloka-filter-list" type="text" inputmode="none" role="combobox" aria-autocomplete="list"
         aria-expanded="false" aria-controls="shloka-filter-list-suggestions"
-        aria-describedby="shloka-filter-help" placeholder="Type to search lists" autocomplete="off">
+        aria-label="Favorite list name"
+        placeholder="Type to search lists" autocomplete="off">
       <div id="shloka-filter-list-suggestions" class="shloka-filter-list-suggestions"
         role="listbox" aria-label="Favorite lists" hidden></div>
     </div>
-    <p class="shloka-filter-help" id="shloka-filter-help">
-      List suggestions match from the beginning of the name. Filters combine together.
-      Commas list numbers; hyphens give ranges. Without a dot, the verse is in the chapter on screen.
-      With a dot, use chapter.verse. ? matches one digit; * matches any digits.
-    </p>
-    <label for="shloka-filter-color">Circle color</label>
-    <select id="shloka-filter-color">
-      <option value="">Any color</option>
-      <option value="uncolored">Uncolored</option>
-      <option value="#8f00ff">Violet</option>
-      <option value="#4b0082">Indigo</option>
-      <option value="#0000ff">Blue</option>
-      <option value="#008000">Green</option>
-      <option value="#ffd700">Yellow</option>
-      <option value="#ff7f00">Orange</option>
-      <option value="#ff0000">Red</option>
-    </select>
-    <button id="apply-shloka-filter" type="button">Show matches</button>
-    <button id="clear-shloka-filter" type="button">Clear filter</button>
+    <div class="shloka-filter-field">
+      <svg class="shloka-filter-field-icon" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M12 3a9 9 0 1 0 0 18h1.4a1.8 1.8 0 0 0 1.2-3.1 1.4 1.4 0 0 1 1-2.4H18a3 3 0 0 0 3-3c0-5.2-4-9.5-9-9.5Z"></path>
+        <circle cx="7.5" cy="10" r="1"></circle>
+        <circle cx="11" cy="7.5" r="1"></circle>
+        <circle cx="15" cy="8" r="1"></circle>
+      </svg>
+      <select id="shloka-filter-color" class="shloka-filter-color-placeholder"
+        aria-label="Circle color">
+        <option value="">Any color</option>
+        <option value="uncolored">Uncolored</option>
+        <option value="#8f00ff">Violet</option>
+        <option value="#4b0082">Indigo</option>
+        <option value="#0000ff">Blue</option>
+        <option value="#008000">Green</option>
+        <option value="#ffd700">Yellow</option>
+        <option value="#ff7f00">Orange</option>
+        <option value="#ff0000">Red</option>
+      </select>
+    </div>
+    <div class="shloka-filter-actions">
+      <button id="apply-shloka-filter" class="shloka-filter-action" type="button"
+        aria-label="Show matching shlokas" title="Show matching shlokas">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="m5 12 4 4L19 6"></path>
+        </svg>
+      </button>
+      <button id="clear-shloka-filter" class="shloka-filter-action" type="button"
+        aria-label="Clear filter" title="Clear filter">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M6 6 18 18M18 6 6 18"></path>
+        </svg>
+      </button>
+    </div>
     <p id="shloka-filter-status" class="shloka-dialog-status" role="status" aria-live="polite"></p>
   </dialog>
   <p class="copyright-watermark">© 2025 Kaustava Roy, Payal Roy & Sons. All Rights Reserved.</p>
