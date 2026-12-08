@@ -1150,6 +1150,11 @@ function setKeyboardMinimized(minimized) {
     minimized ? 'Show keyboard' : 'Minimize keyboard'
   );
   keyboardMinimizeButton.title = minimized ? 'Show keyboard' : 'Minimize keyboard';
+  window.requestAnimationFrame(function() {
+    syncTextPaneDisplayScroll();
+    updateRenderedCaret();
+    scrollRenderedCaretIntoView();
+  });
 }
 
 keyboardMinimizeButton.addEventListener('click', function() {
@@ -1534,9 +1539,19 @@ function deletePhysicalRomanLetter(input) {
   return true;
 }
 
+function getTextPaneDisplayMaximumScroll() {
+  return Math.max(
+    0,
+    textPaneDisplay.scrollHeight - textPaneDisplay.clientHeight
+  );
+}
+
 function syncTextPaneDisplayScroll() {
+  const maximumScroll = getTextPaneDisplayMaximumScroll();
+  if (keyInput.scrollTop > maximumScroll) {
+    keyInput.scrollTop = maximumScroll;
+  }
   textPaneDisplay.style.transform = `translateY(${-keyInput.scrollTop}px)`;
-  const maximumScroll = Math.max(0, keyInput.scrollHeight - keyInput.clientHeight);
   const percentage = maximumScroll === 0 ?
     0 : Math.round((keyInput.scrollTop / maximumScroll) * 100);
   shlokaScrollProgress.disabled = maximumScroll === 0;
@@ -2042,6 +2057,43 @@ function updateRenderedCaret() {
     caret.style.height = `${caretBounds.height}px`;
   }
   textPaneDisplay.appendChild(caret);
+}
+
+function scrollRenderedCaretIntoView() {
+  if (
+    document.activeElement !== keyInput ||
+    keyInput.selectionStart !== keyInput.selectionEnd
+  ) {
+    return;
+  }
+  const caret = textPaneDisplay.querySelector('.text-caret');
+  if (!caret) {
+    return;
+  }
+
+  const caretBounds = caret.getBoundingClientRect();
+  const paneBounds = textPane.getBoundingClientRect();
+  const visibleTop = paneBounds.top + 6;
+  const visibleBottom = textPane.classList.contains('notes-open') ?
+    paneBounds.bottom - 6 :
+    textPane.querySelector('.shloka-toolbar').getBoundingClientRect().top;
+  let scrollDelta = 0;
+  if (caretBounds.top < visibleTop) {
+    scrollDelta = caretBounds.top - visibleTop;
+  } else if (caretBounds.bottom > visibleBottom) {
+    scrollDelta = caretBounds.bottom - visibleBottom;
+  }
+  if (scrollDelta === 0) {
+    return;
+  }
+
+  const maximumScroll = getTextPaneDisplayMaximumScroll();
+  keyInput.scrollTop = Math.max(
+    0,
+    Math.min(maximumScroll, keyInput.scrollTop + scrollDelta)
+  );
+  syncTextPaneDisplayScroll();
+  updateRenderedCaret();
 }
 
 function updateTransliteration() {
@@ -2734,6 +2786,7 @@ function moveReadOnlyCaret(event) {
   keyInput.setSelectionRange(selectionStart, selectionEnd, direction);
   lastKeyInputState = captureKeyInputState();
   updateRenderedCaret();
+  scrollRenderedCaretIntoView();
 }
 
 keyInput.addEventListener('input', function() {
@@ -2749,7 +2802,7 @@ keyInput.addEventListener('pointerdown', function() {
 });
 keyInput.addEventListener('scroll', syncTextPaneDisplayScroll);
 shlokaScrollProgress.addEventListener('input', function() {
-  const maximumScroll = Math.max(0, keyInput.scrollHeight - keyInput.clientHeight);
+  const maximumScroll = getTextPaneDisplayMaximumScroll();
   keyInput.scrollTop = maximumScroll * Number(shlokaScrollProgress.value) / 100;
   syncTextPaneDisplayScroll();
 });
@@ -2767,7 +2820,10 @@ keyInput.addEventListener('mouseup', function() {
   lastKeyInputState = captureKeyInputState();
   updateRenderedCaret();
 });
-keyInput.addEventListener('focus', updateRenderedCaret);
+keyInput.addEventListener('focus', function() {
+  updateRenderedCaret();
+  scrollRenderedCaretIntoView();
+});
 keyInput.addEventListener('blur', function() {
   readOnlyArrowColumn = null;
   readOnlyArrowAxis = '';
@@ -3084,7 +3140,9 @@ function openWordTranslationEditor(word, lineIndex, requestedLanguage) {
 }
 
 window.addEventListener('resize', function() {
+  syncTextPaneDisplayScroll();
   updateRenderedCaret();
+  scrollRenderedCaretIntoView();
   if (translationEditorDialog.open) {
     positionTranslationEditorDialog();
   }
@@ -3890,12 +3948,19 @@ function getChapterLines(source) {
 }
 
 function isChapterPositionLine(line) {
-  const headingIndex = line.indexOf('अध्यायः');
+  const headingIndex = line.search(/(?:अध्यायः|ऽध्यायः)/u);
   if (headingIndex < 0) {
     return false;
   }
   return /(?:^|[^\u0900-\u097F])अथ(?=$|[^\u0900-\u097F])/u
     .test(line.slice(0, headingIndex));
+}
+
+function isChapterColophonLine(line) {
+  const headingIndex = line.search(/(?:अध्यायः|ऽध्यायः)/u);
+  return headingIndex >= 0 &&
+    /(?:^|[^\u0900-\u097F])नाम(?=$|[^\u0900-\u097F])/u
+      .test(line.slice(0, headingIndex));
 }
 
 function toDevanagariDigits(value) {
@@ -3908,6 +3973,18 @@ function toDevanagariDigits(value) {
 function formatImportedShlokas(source, shlokas) {
   const events = getChapterLines(source).map(function(chapter) {
     return { lineIndex: chapter.lineIndex, priority: 0, text: chapter.text };
+  });
+  const lines = source.split(/\r?\n/);
+  lines.forEach(function(line, lineIndex) {
+    const isIncludedInShloka = shlokas.some(function(shloka) {
+      return lineIndex >= shloka.startLineIndex && lineIndex <= shloka.markerLineIndex;
+    });
+    if (
+      !isIncludedInShloka &&
+      (isOmPrefixLine(line) || isChapterColophonLine(line))
+    ) {
+      events.push({ lineIndex: lineIndex, priority: 0, text: line.trim() });
+    }
   });
   shlokas.forEach(function(shloka) {
     events.push({ lineIndex: shloka.startLineIndex, priority: 1, text: shloka.text });
@@ -4405,6 +4482,12 @@ function isSpeakerLine(line) {
   return isUvaachaLine(line) && !hasShlokaNumberMarker(line);
 }
 
+function isOmPrefixLine(line) {
+  return /^(?:ॐ|हरि\s+ऊँ)/u.test(line.trim()) &&
+    !hasShlokaNumberMarker(line) &&
+    !isChapterPositionLine(line);
+}
+
 function findSpeakerLinesBefore(lines, startIndex) {
   const speakerLines = [];
   for (let index = startIndex; index >= 0; index--) {
@@ -4415,7 +4498,7 @@ function findSpeakerLinesBefore(lines, startIndex) {
     if (/^(?:\|\|\s*[0-9०-९০-৯]+\s*\|\||॥\s*[0-9०-৯]+\s*॥)$/u.test(line)) {
       break;
     }
-    if (!isSpeakerLine(line)) {
+    if (!isSpeakerLine(line) && !isOmPrefixLine(line)) {
       break;
     }
     speakerLines.push(index);
