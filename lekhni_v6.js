@@ -4207,6 +4207,7 @@ async function loadSelectedFiles(fileEntries) {
 
 loadFilesButton.addEventListener('click', function() {
   loadShlokasStatus.textContent = '';
+  loadShlokasDialog.close();
   document.getElementById('shloka-file').click();
 });
 
@@ -4216,6 +4217,7 @@ document.getElementById('load-shlokas-button').addEventListener('click', functio
 });
 
 document.getElementById('load-shlokas-url').addEventListener('click', async function() {
+  loadShlokasDialog.close();
   const urlInput = document.getElementById('shloka-url');
   let url;
   try {
