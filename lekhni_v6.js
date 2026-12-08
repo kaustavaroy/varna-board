@@ -752,6 +752,9 @@ class VKey extends HTMLElement {
     let deleteHoldTimer = null;
     let deleteRepeatTimer = null;
     let deleteTriggered = false;
+    let spaceHoldTimer = null;
+    let spaceRepeatTimer = null;
+    let spaceTriggered = false;
     let letterHoldTimer = null;
     let letterLongPressTriggered = false;
     let letterLongPressOutput = null;
@@ -771,6 +774,13 @@ class VKey extends HTMLElement {
       deleteRepeatTimer = null;
     };
 
+    const stopSpaceRepeat = function() {
+      clearTimeout(spaceHoldTimer);
+      clearInterval(spaceRepeatTimer);
+      spaceHoldTimer = null;
+      spaceRepeatTimer = null;
+    };
+
     const startDeleteRepeat = () => {
       stopDeleteRepeat();
       deleteHoldTimer = setTimeout(() => {
@@ -782,6 +792,24 @@ class VKey extends HTMLElement {
         deleteRepeatTimer = setInterval(() => {
           if (activePointerId !== null) {
             this.put2_textarea("⌫");
+          }
+        }, 80);
+      }, 450);
+    };
+
+    const startSpaceRepeat = () => {
+      stopSpaceRepeat();
+      spaceHoldTimer = setTimeout(() => {
+        spaceHoldTimer = null;
+        if (activePointerId === null) {
+          return;
+        }
+        spaceTriggered = true;
+        lastSpaceClick = null;
+        this.put2_textarea("⎵");
+        spaceRepeatTimer = setInterval(() => {
+          if (activePointerId !== null) {
+            this.put2_textarea("⎵");
           }
         }, 80);
       }, 450);
@@ -926,8 +954,10 @@ class VKey extends HTMLElement {
       event.preventDefault();
       clearPhysicalRomanComposition();
       stopDeleteRepeat();
+      stopSpaceRepeat();
       stopLetterHold();
       deleteTriggered = false;
+      spaceTriggered = false;
       letterLongPressTriggered = false;
       letterLongPressOutput = null;
       activePointerId = event.pointerId;
@@ -978,6 +1008,13 @@ class VKey extends HTMLElement {
         } else {
           stopDeleteRepeat();
         }
+        if (selectedCaption.text === "⎵") {
+          if (!spaceTriggered && spaceHoldTimer === null && spaceRepeatTimer === null) {
+            startSpaceRepeat();
+          }
+        } else {
+          stopSpaceRepeat();
+        }
       }
     });
 
@@ -996,11 +1033,14 @@ class VKey extends HTMLElement {
       const selectedCaption = selectCaption(event);
       const selectedText = selectedCaption.text;
       stopDeleteRepeat();
+      stopSpaceRepeat();
       stopLetterHold();
       const wasDeleteTriggered = deleteTriggered;
+      const wasSpaceTriggered = spaceTriggered;
       const wasLetterLongPressTriggered = letterLongPressTriggered;
       const longPressOutput = letterLongPressOutput;
       deleteTriggered = false;
+      spaceTriggered = false;
       letterLongPressTriggered = false;
       letterLongPressOutput = null;
       pointerDownCaption = null;
@@ -1013,6 +1053,11 @@ class VKey extends HTMLElement {
       touchKeyCenters = [];
 
       if (wasDeleteTriggered) {
+        lastSpaceClick = null;
+        return;
+      }
+
+      if (wasSpaceTriggered) {
         lastSpaceClick = null;
         return;
       }
@@ -1056,8 +1101,10 @@ class VKey extends HTMLElement {
     keyWrap.addEventListener('pointercancel', function(event) {
       if (event.pointerId === activePointerId) {
         stopDeleteRepeat();
+        stopSpaceRepeat();
         stopLetterHold();
         deleteTriggered = false;
+        spaceTriggered = false;
         letterLongPressTriggered = false;
         letterLongPressOutput = null;
         pointerDownCaption = null;
@@ -1075,8 +1122,10 @@ class VKey extends HTMLElement {
     keyWrap.addEventListener('lostpointercapture', function(event) {
       if (event.pointerId === activePointerId) {
         stopDeleteRepeat();
+        stopSpaceRepeat();
         stopLetterHold();
         deleteTriggered = false;
+        spaceTriggered = false;
         letterLongPressTriggered = false;
         letterLongPressOutput = null;
         pointerDownCaption = null;
@@ -1430,8 +1479,10 @@ let appDataDirectoryHandle = null;
 let appDataFileName = 'shloka-glossary.json';
 let appDataSavePickerCompleted = false;
 let appDataSaveTimeout = 0;
+let pendingShlokaHtmlExport = null;
 const appDataBrowserStoragePrefix =
   `varna-board-app-data-v1:${window.location.pathname}:`;
+const savedShlokaBackupKey = `${appDataBrowserStoragePrefix}saved-shloka-export`;
 const textPane = document.querySelector('.text-pane');
 const textPaneDisplay = document.getElementById('text-pane-display');
 const shlokaScrollProgress = document.getElementById('shloka-scroll-progress');
@@ -3051,6 +3102,7 @@ const translationEditorDialog = document.getElementById('translation-editor-dial
 const translationEditorShloka = document.getElementById('translation-editor-shloka');
 const translationEditorStatus = document.getElementById('translation-editor-status');
 const glossaryStatus = document.getElementById('glossary-status');
+const shlokaSaveStatus = document.getElementById('shloka-save-status');
 let editingTranslationLanguage = '';
 
 function positionTranslationEditorDialog() {
@@ -3338,6 +3390,73 @@ function saveBrowserAppDataBackup() {
   }
 }
 
+function saveShlokaToBrowserStorage(content) {
+  try {
+    window.localStorage.setItem(savedShlokaBackupKey, JSON.stringify({
+      version: 1,
+      content: content,
+      appData: JSON.parse(createAppDataJson())
+    }));
+    return true;
+  } catch (error) {
+    console.error('Could not save the shloka backup to browser storage.', error);
+    return false;
+  }
+}
+
+function restoreShlokaFromBrowserStorage(currentData) {
+  try {
+    const serializedBackup = window.localStorage.getItem(savedShlokaBackupKey);
+    if (!serializedBackup) {
+      return { data: currentData, content: '' };
+    }
+
+    const backup = JSON.parse(serializedBackup);
+    if (
+      !backup ||
+      backup.version !== 1 ||
+      typeof backup.content !== 'string' ||
+      !backup.appData ||
+      typeof backup.appData !== 'object'
+    ) {
+      throw new Error('The saved browser shloka backup has an invalid format.');
+    }
+    return {
+      data: mergeAppData(currentData, parseAppData(backup.appData)),
+      content: backup.content
+    };
+  } catch (error) {
+    console.error('Could not restore the shloka backup from browser storage.', error);
+    return { data: currentData, content: '' };
+  }
+}
+
+function refreshShlokaBrowserBackupData() {
+  try {
+    const serializedBackup = window.localStorage.getItem(savedShlokaBackupKey);
+    if (!serializedBackup) {
+      return;
+    }
+    const backup = JSON.parse(serializedBackup);
+    if (!backup || typeof backup.content !== 'string') {
+      throw new Error('The saved browser shloka backup has an invalid format.');
+    }
+    if (!saveShlokaToBrowserStorage(backup.content)) {
+      console.error('Could not refresh the associated data in browser storage.');
+    }
+  } catch (error) {
+    console.error('Could not refresh the shloka backup in browser storage.', error);
+  }
+}
+
+function clearShlokaBrowserBackup() {
+  try {
+    window.localStorage.removeItem(savedShlokaBackupKey);
+  } catch (error) {
+    console.error('Could not clear the shloka backup from browser storage.', error);
+  }
+}
+
 function restoreBrowserAppDataBackup(fileName, currentData) {
   try {
     const storedData = window.localStorage.getItem(getAppDataBrowserStorageKey(fileName));
@@ -3365,10 +3484,13 @@ function createAppDataJson() {
 }
 
 function setAppDataStatus(message) {
-  glossaryStatus.textContent = message;
+  const displayedMessage = pendingShlokaHtmlExport ?
+    pendingShlokaHtmlExport.status : message;
+  glossaryStatus.textContent = displayedMessage;
+  shlokaSaveStatus.textContent = displayedMessage;
   const notesStatus = textPaneDisplay.querySelector('.notes-list-status');
   if (notesStatus) {
-    notesStatus.textContent = message;
+    notesStatus.textContent = displayedMessage;
   }
 }
 
@@ -3412,11 +3534,11 @@ async function saveAppDataFile() {
     appDataSavePickerCompleted = true;
     appDataFileHandle = null;
     const backupError = downloadAppDataFile();
-    const warning = backupError ?
-      `Warning: browser JSON backup could not be saved: ${backupError.message}` :
-      '';
-    setAppDataStatus(warning);
-    return warning;
+    if (backupError) {
+      console.error('Could not save the JSON backup to browser storage.', backupError);
+    }
+    setAppDataStatus('');
+    return '';
   }
 
   const handle = await window.showSaveFilePicker({
@@ -3430,10 +3552,11 @@ async function saveAppDataFile() {
   appDataSavePickerCompleted = true;
   appDataDirectoryHandle = null;
   const backupError = saveBrowserAppDataBackup();
-  const warning = backupError ?
-    `Warning: browser JSON backup could not be saved: ${backupError.message}` : '';
-  setAppDataStatus(warning);
-  return warning;
+  if (backupError) {
+    console.error('Could not save the JSON backup to browser storage.', backupError);
+  }
+  setAppDataStatus('');
+  return '';
 }
 
 function scheduleAppDataAfterChange() {
@@ -3457,23 +3580,27 @@ async function saveAppDataAfterChange() {
     return;
   }
   const backupError = saveBrowserAppDataBackup();
+  refreshShlokaBrowserBackupData();
   if (!appDataFileHandle) {
     if (backupError) {
-      setAppDataStatus(`Warning: browser JSON backup could not be saved: ${backupError.message}`);
+      console.error('Could not save the JSON backup to browser storage.', backupError);
     }
     return;
   }
   try {
     await writeAppDataFile(appDataFileHandle);
-    setAppDataStatus(backupError ?
-      `Warning: browser JSON backup could not be saved: ${backupError.message}` : '');
+    if (backupError) {
+      console.error('Could not save the JSON backup to browser storage.', backupError);
+    }
+    setAppDataStatus('');
   } catch (error) {
     appDataFileHandle = null;
     appDataSavePickerCompleted = true;
-    setAppDataStatus(
-      `Warning: JSON file auto-save was blocked: ${error.message}` +
-      (backupError ? ` Browser backup also failed: ${backupError.message}` : '')
-    );
+    console.error('JSON file auto-save was blocked.', error);
+    if (backupError) {
+      console.error('Could not save the JSON backup to browser storage.', backupError);
+    }
+    setAppDataStatus('');
   }
 }
 
@@ -3911,6 +4038,7 @@ function closeShlokaText() {
   if (activeShlokaEdit) {
     finishShlokaEdit(false);
   }
+  clearShlokaBrowserBackup();
   clearShlokaFilter();
   clearPhysicalRomanComposition();
   activeShlokaCircleKey = null;
@@ -4192,10 +4320,12 @@ async function loadSelectedFiles(fileEntries) {
       appDataSavePickerCompleted = false;
       const backupWriteError = saveBrowserAppDataBackup();
       updateTransliteration();
+      if (backupWriteError) {
+        console.error('Could not save the JSON backup to browser storage.', backupWriteError);
+      }
       setAppDataStatus(browserBackup.error ?
         `Warning: browser JSON backup could not be restored: ${browserBackup.error.message}` :
-        backupWriteError ?
-          `Warning: browser JSON backup could not be saved: ${backupWriteError.message}` : '');
+        '');
     }
     loadShlokasStatus.textContent = loadedData ?
       `Loaded ${htmlFile.name} and ${glossaryEntry.file.name}.` :
@@ -4916,57 +5046,87 @@ function downloadSavedShlokaHtml(savedHtml) {
   return fileName;
 }
 
+function updatePendingShlokaHtmlButton() {
+  const saveButton = document.getElementById('save-text-button');
+  saveButton.setAttribute(
+    'aria-label',
+    pendingShlokaHtmlExport ?
+      'Save HTML file after saving glossary, notes, and favorites JSON' :
+      'Save shlokas HTML and associated glossary, notes, and favorites JSON'
+  );
+  saveButton.title = pendingShlokaHtmlExport ?
+    'Save HTML file; JSON is already saved' :
+    'Save shlokas HTML and associated JSON';
+}
+
+async function savePendingShlokaHtml() {
+  const pendingExport = pendingShlokaHtmlExport;
+  try {
+    const handle = await window.showSaveFilePicker({
+      id: 'shloka-export',
+      suggestedName: pendingExport.jsonFileName.replace(/\.json$/i, '.html'),
+      types: [{
+        description: 'Saved shlokas HTML',
+        accept: { 'text/html': ['.html', '.htm'] }
+      }]
+    });
+    const writable = await handle.createWritable();
+    await writable.write(pendingExport.html);
+    await writable.close();
+    pendingShlokaHtmlExport = null;
+    updatePendingShlokaHtmlButton();
+    clearShlokaBrowserBackup();
+    setAppDataStatus(
+      `Saved ${pendingExport.jsonFileName} and ${handle.name}. Keep both files in the same folder for automatic loading.`
+    );
+  } catch (error) {
+    saveShlokaToBrowserStorage(pendingExport.sourceText);
+    pendingShlokaHtmlExport = null;
+    updatePendingShlokaHtmlButton();
+    setAppDataStatus('');
+  }
+}
+
 document.getElementById('save-text-button').addEventListener('click', async function() {
+  if (pendingShlokaHtmlExport) {
+    await savePendingShlokaHtml();
+    return;
+  }
+
   const content = filteredShlokaState ? filteredShlokaState.value : keyInput.value;
   if (typeof content !== 'string' || !content.trim()) {
     setAppDataStatus('No shloka text to save. Load or enter shlokas first.');
     return;
   }
 
-  let jsonWarning = '';
   try {
-    jsonWarning = await saveAppDataFile();
+    await saveAppDataFile();
   } catch (error) {
-    setAppDataStatus(error.name === 'AbortError' ?
-      'JSON save canceled; HTML was not saved.' :
-      `Could not save JSON data: ${error.message}`);
+    const savedLocally = saveShlokaToBrowserStorage(content);
+    if (!savedLocally) {
+      console.error('Could not save shloka data to a file or browser storage.', error);
+    }
+    setAppDataStatus('');
     return;
   }
 
   const savedHtml = createSavedShlokaHtml(content);
   if (typeof window.showSaveFilePicker === 'function') {
-    try {
-      const options = {
-        id: 'shloka-export',
-        suggestedName: appDataFileName.replace(/\.json$/i, '.html'),
-        types: [{
-          description: 'Saved shlokas HTML',
-          accept: { 'text/html': ['.html', '.htm'] }
-        }]
-      };
-      const handle = await window.showSaveFilePicker(options);
-      const writable = await handle.createWritable();
-      await writable.write(savedHtml);
-      await writable.close();
-      setAppDataStatus(jsonWarning ||
-        `Saved ${appDataFileName} and ${handle.name}. Keep both files in the same folder for automatic loading.`
-      );
-    } catch (error) {
-      if (error.name === 'AbortError') {
-        setAppDataStatus(jsonWarning ||
-          `Saved JSON ${appDataFileName}; HTML export was canceled.`);
-      } else {
-        setAppDataStatus(
-          `Could not save the HTML file: ${error.message}. JSON ${appDataFileName} was saved.`
-        );
-      }
-    }
+    saveShlokaToBrowserStorage(content);
+    pendingShlokaHtmlExport = {
+      html: savedHtml,
+      sourceText: content,
+      jsonFileName: appDataFileName,
+      status: `Saved JSON ${appDataFileName}. Click the save button again to choose a location for the HTML file.`
+    };
+    updatePendingShlokaHtmlButton();
+    setAppDataStatus(pendingShlokaHtmlExport.status);
     return;
   }
 
+  saveShlokaToBrowserStorage(content);
   const htmlFileName = downloadSavedShlokaHtml(savedHtml);
-  setAppDataStatus(jsonWarning ||
-    `JSON and HTML downloaded. Keep ${appDataFileName} and ${htmlFileName} in the same folder.`);
+  setAppDataStatus(`Downloaded ${appDataFileName} and ${htmlFileName}.`);
 });
 
 const initialBrowserBackup = restoreBrowserAppDataBackup(appDataFileName, {
@@ -4975,14 +5135,18 @@ const initialBrowserBackup = restoreBrowserAppDataBackup(appDataFileName, {
   shlokaNotes: shlokaNotes,
   relatedShlokas: relatedShlokas
 });
-translationGlossary = initialBrowserBackup.data.translations;
-favoriteLists = initialBrowserBackup.data.favoriteLists;
-shlokaNotes = initialBrowserBackup.data.shlokaNotes;
-relatedShlokas = initialBrowserBackup.data.relatedShlokas;
+const initialShlokaBackup = restoreShlokaFromBrowserStorage(initialBrowserBackup.data);
+translationGlossary = initialShlokaBackup.data.translations;
+favoriteLists = initialShlokaBackup.data.favoriteLists;
+shlokaNotes = initialShlokaBackup.data.shlokaNotes;
+relatedShlokas = initialShlokaBackup.data.relatedShlokas;
+if (initialShlokaBackup.content) {
+  keyInput.value = initialShlokaBackup.content;
+  keyInput.setSelectionRange(keyInput.value.length, keyInput.value.length);
+  lastKeyInputState = captureKeyInputState();
+}
 if (initialBrowserBackup.error) {
-  setAppDataStatus(
-    `Warning: browser JSON backup could not be restored: ${initialBrowserBackup.error.message}`
-  );
+  console.error('Could not restore the browser JSON backup.', initialBrowserBackup.error);
 }
 applySavedViewSettingsDefaults();
 updateTransliteration();

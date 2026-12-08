@@ -1109,6 +1109,19 @@ modifications.
     text-align: center;
     white-space: nowrap;
   }
+  #shloka-save-status {
+    width: min(526px, 100%);
+    margin: 0 auto;
+    padding: 4px 8px;
+    color: white;
+    font-size: 12px;
+    text-align: center;
+    overflow-wrap: anywhere;
+    box-sizing: border-box;
+  }
+  #shloka-save-status:empty {
+    display: none;
+  }
   .keyboard-options-dialog {
     width: min(320px, calc(100vw - 32px));
     max-width: calc(100vw - 32px);
@@ -1251,6 +1264,7 @@ modifications.
       </div>
     </div>
   </div>
+  <p id="shloka-save-status" role="status" aria-live="polite"></p>
   <!-- vsel and vput store last selected and last added varna -->
   <div id="vrow" class="view_row">
     <div id="vsel" class="vsel"></div>
