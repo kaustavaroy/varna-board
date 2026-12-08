@@ -82,7 +82,8 @@ modifications.
     color: white;
     font-size: 13px;
   }
-  #keyboard-language, #transliteration-script, #translation-language {
+  #keyboard-language, #transliteration-script, #translation-language,
+  #translation-language-secondary {
     width: 100%;
     min-width: 0;
     padding: 4px 8px;
@@ -678,8 +679,8 @@ modifications.
     place-items: center;
     border: 1.5px solid var(--circle-color, var(--shloka-ink));
     border-radius: 50%;
-    background: white;
-    color: var(--circle-color, var(--shloka-ink));
+    background: var(--circle-fill, white);
+    color: var(--circle-text, var(--circle-color, var(--shloka-ink)));
     content: attr(data-number);
     font-size: 0.7em;
     font-weight: 600;
@@ -707,12 +708,17 @@ modifications.
     white-space: normal;
     box-sizing: border-box;
   }
-  .shloka-notes-header,
-  .shloka-notes-actions {
+  .shloka-notes-header {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 8px;
+  }
+  .shloka-notes-header-actions {
+    display: flex;
+    flex: 0 0 auto;
+    align-items: center;
+    gap: 4px;
   }
   .shloka-notes-header h3 {
     margin: 0;
@@ -724,8 +730,32 @@ modifications.
   .shloka-notes-panel textarea {
     font: inherit;
   }
-  .shloka-notes-close {
-    padding: 3px 8px;
+  .shloka-notes-icon-button {
+    display: grid;
+    flex: 0 0 30px;
+    width: 30px;
+    height: 30px;
+    place-items: center;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    color: inherit;
+    cursor: pointer;
+  }
+  .shloka-notes-icon-button svg {
+    display: block;
+    width: 20px;
+    height: 20px;
+    fill: none;
+    stroke: currentColor;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    stroke-width: 2;
+  }
+  .shloka-notes-icon-button:focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: 2px;
   }
   .shloka-notes-group {
     margin-top: 9px;
@@ -752,6 +782,29 @@ modifications.
     display: flex;
     flex-wrap: wrap;
     gap: 5px;
+  }
+  .notes-related-field {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+  }
+  .notes-related-field textarea {
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 64px;
+    resize: vertical;
+  }
+  .notes-related-status {
+    margin: 3px 0 0;
+  }
+  .notes-related-help {
+    margin: 3px 0 0;
+    color: #777;
+    font-size: 11px;
+  }
+  .notes-related-status {
+    min-height: 1.2em;
+    overflow-wrap: anywhere;
   }
   .notes-color-swatch {
     width: 26px;
@@ -845,6 +898,12 @@ modifications.
   .translation-line {
     pointer-events: none;
   }
+  .translation-line-with-language::before {
+    content: attr(data-language-name) ": ";
+    color: #777;
+    font-size: 0.8em;
+    font-weight: 600;
+  }
   .transliteration-line[hidden], .translation-line[hidden] {
     display: none;
   }
@@ -878,6 +937,59 @@ modifications.
   .glossary-controls button {
     margin-right: 6px;
     padding: 5px 8px;
+  }
+  #save-view-settings-defaults,
+  #reset-view-settings-defaults {
+    display: grid;
+    flex: 0 0 44px;
+    width: 44px;
+    height: 44px;
+    place-items: center;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    color: inherit;
+    cursor: pointer;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+  }
+  #save-view-settings-defaults svg,
+  #reset-view-settings-defaults svg {
+    display: block;
+    width: 24px;
+    height: 24px;
+    stroke: currentColor;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    pointer-events: none;
+  }
+  #settings-defaults-cog-icon {
+    fill: currentColor;
+    stroke: none;
+  }
+  #settings-defaults-accept-icon,
+  #reset-view-settings-defaults svg {
+    fill: none;
+    stroke-width: 2;
+  }
+  #save-view-settings-defaults:focus-visible,
+  #reset-view-settings-defaults:focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: 2px;
+  }
+  #save-view-settings-defaults svg[hidden],
+  #reset-view-settings-defaults[hidden] {
+    display: none;
+  }
+  #view-settings-defaults-status {
+    margin: 0 0 8px;
+    color: #ffd27a;
+    font-size: 12px;
+  }
+  #view-settings-defaults-status:empty {
+    display: none;
   }
   .glossary-status {
     min-height: 1.25em;
@@ -943,6 +1055,7 @@ modifications.
     background: transparent;
     border: 0;
     cursor: pointer;
+    touch-action: pan-y;
   }
   .keyboard-minimize-button {
     display: grid;
@@ -1197,37 +1310,64 @@ modifications.
   <dialog id="keyboard-options-dialog" class="keyboard-options-dialog"
     aria-label="Keyboard options">
     <div class="dialog-header">
-      <h2>Keyboard options</h2>
-      <button class="dialog-close-button" type="button" aria-label="Close keyboard options"
-        title="Close keyboard options">
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <path d="m6 6 12 12M18 6 6 18"></path>
-        </svg>
-      </button>
+      <h2 id="keyboard-options-title">Keyboard options</h2>
+      <div class="dialog-header-actions">
+        <button id="reset-view-settings-defaults" type="button"
+          aria-label="Reset defaults" title="Reset to IAST and English" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M20 11a8 8 0 0 0-14.9-3M5 4v4h4M4 13a8 8 0 0 0 14.9 3M19 20v-4h-4"></path>
+          </svg>
+        </button>
+        <button id="save-view-settings-defaults" type="button"
+          aria-label="Edit keyboard defaults" title="Edit keyboard defaults">
+          <svg id="settings-defaults-cog-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path fill-rule="evenodd" d="M19.14 12.94c.04-.3.06-.61.06-.94s-.02-.64-.07-.94l2.03-1.58a.5.5 0 0 0 .12-.64l-1.92-3.32a.5.5 0 0 0-.6-.22l-2.39.96a7.1 7.1 0 0 0-1.63-.94l-.36-2.54a.49.49 0 0 0-.49-.42h-3.78a.49.49 0 0 0-.49.42L9.26 5.32a7.1 7.1 0 0 0-1.63.94l-2.39-.96a.5.5 0 0 0-.6.22L2.72 8.84a.5.5 0 0 0 .12.64l2.03 1.58c-.05.3-.07.61-.07.94s.02.64.07.94l-2.03 1.58a.5.5 0 0 0-.12.64l1.92 3.32a.5.5 0 0 0 .6.22l2.39-.96c.5.39 1.05.71 1.63.94l.36 2.54a.49.49 0 0 0 .49.42h3.78a.49.49 0 0 0 .49-.42l.36-2.54a7.1 7.1 0 0 0 1.63-.94l2.39.96a.5.5 0 0 0 .6-.22l1.92-3.32a.5.5 0 0 0-.12-.64l-2.03-1.58ZM12 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7Z"></path>
+          </svg>
+          <svg id="settings-defaults-accept-icon" viewBox="0 0 24 24" aria-hidden="true" hidden>
+            <path d="m5 12 4 4L19 6"></path>
+          </svg>
+        </button>
+        <button class="dialog-close-button" type="button" aria-label="Close keyboard options"
+          title="Close keyboard options">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="m6 6 12 12M18 6 6 18"></path>
+          </svg>
+        </button>
+      </div>
     </div>
+    <p id="view-settings-defaults-status" role="status" aria-live="polite"></p>
     <div class="keyboard-options">
-      <div class="language-control">
-        <label for="keyboard-language">Keyboard script</label>
-        <select id="keyboard-language">
-          <option value="english">English</option>
-          <option value="sanskrit">Sanskrit</option>
-          <option value="bangla">Bangla</option>
+      <div class="transliteration-control">
+        <label for="translation-language">Translation language</label>
+        <select id="translation-language">
+          <option value="none">Off</option>
+          <option value="en" selected>English</option>
+          <option value="hi">Hindi</option>
+          <option value="bn">Bengali</option>
+        </select>
+      </div>
+      <div class="transliteration-control">
+        <label for="translation-language-secondary">Translation language 2</label>
+        <select id="translation-language-secondary">
+          <option value="none" selected>Off</option>
+          <option value="en">English</option>
+          <option value="hi">Hindi</option>
+          <option value="bn">Bengali</option>
         </select>
       </div>
       <div class="transliteration-control">
         <label for="transliteration-script">Transliteration</label>
         <select id="transliteration-script">
           <option value="none">No transliteration</option>
-          <option value="iast">Latin (IAST)</option>
+          <option value="iast" selected>Latin (IAST)</option>
         </select>
       </div>
-      <div class="transliteration-control">
-        <label for="translation-language">Translation language</label>
-        <select id="translation-language">
-          <option value="none">Off</option>
-          <option value="en">English</option>
-          <option value="hi">Hindi</option>
-          <option value="bn">Bengali</option>
+      <div class="language-control">
+        <label for="keyboard-language">Keyboard script</label>
+        <select id="keyboard-language">
+          <option value="english">English</option>
+          <option value="sanskrit">Sanskrit</option>
+          <option value="bangla">Bangla</option>
         </select>
       </div>
     </div>

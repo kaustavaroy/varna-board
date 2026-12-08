@@ -1153,7 +1153,61 @@ keyboardMinimizeButton.addEventListener('click', function() {
   setKeyboardMinimized(!document.body.classList.contains('keyboard-minimized'));
 });
 
+let keyboardScriptSwipeStart = null;
+let keyboardScriptSwipeClickTimeout = 0;
+let suppressKeyboardScriptClick = false;
+const keyboardScriptSwipeThreshold = 40;
+
+keyboardScriptLabel.addEventListener('pointerdown', function(event) {
+  keyboardScriptSwipeStart = event.pointerType === 'touch' || event.pointerType === 'pen' ?
+    { pointerId: event.pointerId, x: event.clientX, y: event.clientY } : null;
+});
+
+keyboardScriptLabel.addEventListener('pointerup', function(event) {
+  const start = keyboardScriptSwipeStart;
+  keyboardScriptSwipeStart = null;
+  if (!start || start.pointerId !== event.pointerId) {
+    return;
+  }
+
+  const deltaX = event.clientX - start.x;
+  const deltaY = event.clientY - start.y;
+  if (
+    Math.abs(deltaX) < keyboardScriptSwipeThreshold ||
+    Math.abs(deltaX) <= Math.abs(deltaY)
+  ) {
+    return;
+  }
+
+  const scripts = Array.from(languagePicker.options)
+    .filter(function(option) { return !option.disabled; })
+    .map(function(option) { return option.value; });
+  const currentIndex = scripts.indexOf(languagePicker.value);
+  if (currentIndex === -1 || scripts.length < 2) {
+    return;
+  }
+
+  const direction = deltaX < 0 ? 1 : -1;
+  const nextIndex = (currentIndex + direction + scripts.length) % scripts.length;
+  suppressKeyboardScriptClick = true;
+  window.clearTimeout(keyboardScriptSwipeClickTimeout);
+  keyboardScriptSwipeClickTimeout = window.setTimeout(function() {
+    suppressKeyboardScriptClick = false;
+  }, 500);
+  setKeyboardScript(scripts[nextIndex]);
+  event.preventDefault();
+});
+
+keyboardScriptLabel.addEventListener('pointercancel', function() {
+  keyboardScriptSwipeStart = null;
+});
+
 keyboardScriptLabel.addEventListener('click', function() {
+  if (suppressKeyboardScriptClick) {
+    suppressKeyboardScriptClick = false;
+    window.clearTimeout(keyboardScriptSwipeClickTimeout);
+    return;
+  }
   keyboardOptionsDialog.showModal();
 });
 document.querySelectorAll('.dialog-close-button').forEach(function(button) {
@@ -1189,10 +1243,172 @@ function setKeyboardScript(language) {
 
 const transliterationPicker = document.getElementById('transliteration-script');
 const translationLanguagePicker = document.getElementById('translation-language');
+const secondaryTranslationLanguagePicker =
+  document.getElementById('translation-language-secondary');
 const translationEditorEntries = document.getElementById('translation-editor-entries');
+const saveViewSettingsDefaultsButton = document.getElementById('save-view-settings-defaults');
+const resetViewSettingsDefaultsButton = document.getElementById('reset-view-settings-defaults');
+const viewSettingsDefaultsStatus = document.getElementById('view-settings-defaults-status');
+const keyboardOptionsTitle = document.getElementById('keyboard-options-title');
+const settingsDefaultsCogIcon = document.getElementById('settings-defaults-cog-icon');
+const settingsDefaultsAcceptIcon = document.getElementById('settings-defaults-accept-icon');
+const viewSettingsDefaultsStorageKey =
+  `varna-board-view-settings-v1:${window.location.pathname}`;
+const builtInViewSettingsDefaults = {
+  transliteration: 'iast',
+  translations: ['en', 'none']
+};
 let viewSettingsEnabled = true;
-let translationLanguage = 'none';
+let translationLanguage = translationLanguagePicker.value;
+let translationLanguages = [translationLanguage].filter(function(language) {
+  return language !== 'none';
+});
+let editingKeyboardDefaults = false;
 const translationLanguageNames = { en: 'English', hi: 'Hindi', bn: 'Bengali' };
+
+function updateTranslationLanguageState() {
+  if (
+    translationLanguagePicker.value !== 'none' &&
+    translationLanguagePicker.value === secondaryTranslationLanguagePicker.value
+  ) {
+    secondaryTranslationLanguagePicker.value = 'none';
+  }
+
+  Array.from(translationLanguagePicker.options).forEach(function(option) {
+    option.disabled =
+      option.value !== 'none' &&
+      option.value === secondaryTranslationLanguagePicker.value;
+  });
+  Array.from(secondaryTranslationLanguagePicker.options).forEach(function(option) {
+    option.disabled =
+      option.value !== 'none' &&
+      option.value === translationLanguagePicker.value;
+  });
+
+  translationLanguages = [
+    translationLanguagePicker.value,
+    secondaryTranslationLanguagePicker.value
+  ].filter(function(language) {
+    return language !== 'none';
+  });
+  translationLanguage = translationLanguages[0] || 'none';
+
+  const keyboardScriptByLanguage = {
+    en: 'english',
+    hi: 'sanskrit',
+    bn: 'bangla'
+  };
+  if (keyboardScriptByLanguage[translationLanguage]) {
+    setKeyboardScript(keyboardScriptByLanguage[translationLanguage]);
+  }
+  updateTransliteration();
+}
+
+function applyViewSettings(defaults) {
+  transliterationPicker.value = defaults.transliteration;
+  const translations = defaults.translations || [defaults.translation, 'none'];
+  translationLanguagePicker.value = translations[0];
+  secondaryTranslationLanguagePicker.value = translations[1];
+  updateTranslationLanguageState();
+  transliterationPicker.dispatchEvent(new Event('change', { bubbles: true }));
+}
+
+function applySavedViewSettingsDefaults() {
+  let serializedDefaults;
+  try {
+    serializedDefaults = window.localStorage.getItem(viewSettingsDefaultsStorageKey);
+  } catch (error) {
+    viewSettingsDefaultsStatus.textContent =
+      `Could not load view defaults: ${error.message}`;
+    return;
+  }
+  if (!serializedDefaults) {
+    return;
+  }
+
+  let defaults;
+  try {
+    defaults = JSON.parse(serializedDefaults);
+    const translations = Array.isArray(defaults && defaults.translations) ?
+      defaults.translations :
+      [defaults && defaults.translation, 'none'];
+    if (
+      !defaults ||
+      !['none', 'iast'].includes(defaults.transliteration) ||
+      translations.length !== 2 ||
+      !translations.every(function(language) {
+        return ['none', 'en', 'hi', 'bn'].includes(language);
+      }) ||
+      (translations[0] !== 'none' && translations[0] === translations[1])
+    ) {
+      throw new Error('Saved view defaults contain unsupported values.');
+    }
+    defaults.translations = translations;
+  } catch (error) {
+    viewSettingsDefaultsStatus.textContent =
+      `Could not read view defaults: ${error.message}`;
+    return;
+  }
+
+  applyViewSettings(defaults);
+}
+
+function setKeyboardDefaultsMode(editing) {
+  editingKeyboardDefaults = editing;
+  keyboardOptionsTitle.textContent = editing ? 'Keyboard defaults' : 'Keyboard options';
+  resetViewSettingsDefaultsButton.hidden = !editing;
+  settingsDefaultsCogIcon.toggleAttribute('hidden', editing);
+  settingsDefaultsAcceptIcon.toggleAttribute('hidden', !editing);
+  saveViewSettingsDefaultsButton.setAttribute(
+    'aria-label',
+    editing ? 'Save defaults and return to keyboard options' : 'Edit keyboard defaults'
+  );
+  saveViewSettingsDefaultsButton.title =
+    editing ? 'Save defaults and return to keyboard options' : 'Edit keyboard defaults';
+}
+
+function saveCurrentViewSettingsDefaults() {
+  const defaults = {
+    transliteration: transliterationPicker.value,
+    translations: [
+      translationLanguagePicker.value,
+      secondaryTranslationLanguagePicker.value
+    ]
+  };
+  viewSettingsDefaultsStatus.textContent = '';
+  try {
+    window.localStorage.setItem(
+      viewSettingsDefaultsStorageKey,
+      JSON.stringify(defaults)
+    );
+  } catch (error) {
+    viewSettingsDefaultsStatus.textContent =
+      `Could not save view defaults: ${error.message}`;
+    return false;
+  }
+  return true;
+}
+
+function handleKeyboardDefaultsAction() {
+  if (!editingKeyboardDefaults) {
+    viewSettingsDefaultsStatus.textContent = '';
+    setKeyboardDefaultsMode(true);
+    return;
+  }
+  if (saveCurrentViewSettingsDefaults()) {
+    setKeyboardDefaultsMode(false);
+  }
+}
+
+function resetKeyboardDefaults() {
+  applyViewSettings(builtInViewSettingsDefaults);
+  if (saveCurrentViewSettingsDefaults()) {
+    setKeyboardDefaultsMode(false);
+  }
+}
+
+saveViewSettingsDefaultsButton.addEventListener('click', handleKeyboardDefaultsAction);
+resetViewSettingsDefaultsButton.addEventListener('click', resetKeyboardDefaults);
 let translationGlossary = {
   en: Object.create(null),
   hi: Object.create(null),
@@ -1200,6 +1416,7 @@ let translationGlossary = {
 };
 let favoriteLists = [];
 let shlokaNotes = Object.create(null);
+let relatedShlokas = Object.create(null);
 let appDataFileHandle = null;
 let appDataDirectoryHandle = null;
 let appDataFileName = 'shloka-glossary.json';
@@ -1694,7 +1911,10 @@ function appendNumberCircle(parent, sourceText, marker, caretPosition, showCaret
     `Shloka ${toDevanagariDigits(marker.number)}; click to open notes and favorites`
   );
   if (circleColor) {
+    const circleStyle = getCircleDisplayStyle(circleColor);
     circle.style.setProperty('--circle-color', circleColor);
+    circle.style.setProperty('--circle-fill', circleStyle.fill);
+    circle.style.setProperty('--circle-text', circleStyle.text);
   }
 
   appendSourceText(
@@ -1748,13 +1968,9 @@ function renderTranslationLine(parent, sourceText, language) {
 
 function updateTransliteration() {
   searchMatchMarks = [];
-  const hasTranslationLanguage = Object.prototype.hasOwnProperty.call(
-    translationLanguageNames,
-    translationLanguage
-  );
   const showTransliteration =
     viewSettingsEnabled && transliterationPicker.value === "iast";
-  const showTranslation = viewSettingsEnabled && hasTranslationLanguage;
+  const showTranslation = viewSettingsEnabled && translationLanguages.length > 0;
   const viewSettingsVisible = showTransliteration || showTranslation;
   const toggleLabel = viewSettingsVisible ?
     'Hide transliteration and translation' :
@@ -1778,6 +1994,10 @@ function updateTransliteration() {
       return getRenderedCircleKey(shloka) === activeShlokaCircleKey;
     })
   ) {
+    if (activeShlokaEdit) {
+      finishShlokaEdit(false);
+      return;
+    }
     activeShlokaCircleKey = null;
     if (activeNotesVerseId) {
       activeTranslationInput = null;
@@ -1866,14 +2086,20 @@ function updateTransliteration() {
     transliteration.hidden = !showTransliteration;
     line.appendChild(transliteration);
 
-    const translation = document.createElement('span');
-    translation.className = 'translation-line';
-    translation.hidden = !showTranslation;
-    if (showTranslation) {
-      translation.lang = translationLanguage;
-      renderTranslationLine(translation, sourceText, translationLanguage);
-    }
-    line.appendChild(translation);
+    translationLanguages.forEach(function(language) {
+      const translation = document.createElement('span');
+      translation.className = 'translation-line';
+      translation.lang = language;
+      translation.hidden = !showTranslation;
+      if (translationLanguages.length > 1) {
+        translation.classList.add('translation-line-with-language');
+        translation.dataset.languageName = translationLanguageNames[language];
+      }
+      if (showTranslation) {
+        renderTranslationLine(translation, sourceText, language);
+      }
+      line.appendChild(translation);
+    });
 
     if (marker && getRenderedCircleKey(marker) === activeShlokaCircleKey) {
       appendShlokaNotesPanel(line, marker, getRenderedCircleKey(marker));
@@ -1910,21 +2136,33 @@ function appendShlokaNotesPanel(line, marker, circleKey) {
   header.className = 'shloka-notes-header';
   const heading = document.createElement('h3');
   heading.textContent = `Notes and favorites — ${verseId}`;
-  const closeButton = document.createElement('button');
-  closeButton.type = 'button';
-  closeButton.className = 'shloka-notes-close';
-  closeButton.textContent = 'Close';
-  closeButton.addEventListener('click', function() {
-    clearPhysicalRomanComposition();
-    activeShlokaCircleKey = null;
-    if (activeNotesVerseId === verseId) {
-      activeTranslationInput = null;
-      activeNotesVerseId = null;
+  const headerActions = document.createElement('div');
+  headerActions.className = 'shloka-notes-header-actions';
+  const saveButton = document.createElement('button');
+  saveButton.type = 'button';
+  saveButton.className = 'shloka-notes-icon-button';
+  saveButton.setAttribute('aria-label', 'Save changes and close notes and favorites');
+  saveButton.title = 'Save and close';
+  saveButton.innerHTML =
+    '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4 4L19 6"></path></svg>';
+  saveButton.addEventListener('click', function() {
+    if (!commitRelatedShlokaInput()) {
+      return;
     }
-    updateTransliteration();
-    void saveAppDataAfterChange();
+    finishShlokaEdit(true);
   });
-  header.append(heading, closeButton);
+  const cancelButton = document.createElement('button');
+  cancelButton.type = 'button';
+  cancelButton.className = 'shloka-notes-icon-button';
+  cancelButton.setAttribute('aria-label', 'Discard changes and close notes and favorites');
+  cancelButton.title = 'Close without saving';
+  cancelButton.innerHTML =
+    '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"></path></svg>';
+  cancelButton.addEventListener('click', function() {
+    finishShlokaEdit(false);
+  });
+  headerActions.append(saveButton, cancelButton);
+  header.append(heading, headerActions);
   panel.appendChild(header);
 
   const notesGroup = document.createElement('div');
@@ -1978,6 +2216,129 @@ function appendShlokaNotesPanel(line, marker, circleKey) {
   });
   notesGroup.append(notesLabel, notesInput);
   panel.appendChild(notesGroup);
+
+  const relatedGroup = document.createElement('div');
+  relatedGroup.className = 'shloka-notes-group';
+  const relatedLabel = document.createElement('div');
+  relatedLabel.className = 'shloka-notes-group-label';
+  relatedLabel.textContent = 'Related shlokas';
+  const relatedField = document.createElement('div');
+  relatedField.className = 'notes-related-field';
+  const relatedInput = document.createElement('textarea');
+  relatedInput.className = 'shloka-note-input';
+  relatedInput.setAttribute('aria-label', `Related shlokas for ${verseId}`);
+  relatedInput.setAttribute('placeholder', '2.47, 3.16');
+  const copyRelatedButton = document.createElement('button');
+  copyRelatedButton.type = 'button';
+  copyRelatedButton.className = 'shloka-notes-icon-button';
+  copyRelatedButton.setAttribute('aria-label', `Copy related shlokas for ${verseId}`);
+  copyRelatedButton.title = 'Copy related shlokas';
+  copyRelatedButton.innerHTML =
+    '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 8h11v13H8z"></path><path d="M16 8V3H4v13h4"></path></svg>';
+  relatedField.append(relatedInput, copyRelatedButton);
+  const relatedHelp = document.createElement('p');
+  relatedHelp.className = 'notes-related-help';
+  relatedHelp.textContent = 'Up to 5 related shlokas. Separate numbers with commas.';
+  const relatedStatus = document.createElement('p');
+  relatedStatus.className = 'notes-related-status';
+  relatedStatus.setAttribute('role', 'status');
+  relatedStatus.setAttribute('aria-live', 'polite');
+  relatedInput.value = activeShlokaEdit && activeShlokaEdit.verseId === verseId ?
+    activeShlokaEdit.relatedInputValue : (relatedShlokas[verseId] || []).join(', ');
+  relatedInput.addEventListener('input', function() {
+    if (activeShlokaEdit && activeShlokaEdit.verseId === verseId) {
+      activeShlokaEdit.relatedInputValue = relatedInput.value;
+    }
+  });
+
+  function commitRelatedShlokaInput() {
+    const rawValue = relatedInput.value.trim();
+    if (!rawValue) {
+      relatedShlokas[verseId] = [];
+      if (activeShlokaEdit && activeShlokaEdit.verseId === verseId) {
+        activeShlokaEdit.relatedInputValue = '';
+      }
+      relatedStatus.textContent = '';
+      return true;
+    }
+
+    const rawVerseIds = rawValue.split(',').map(function(value) {
+      return value.trim();
+    });
+    if (rawVerseIds.some(function(value) { return !value; })) {
+      relatedStatus.textContent =
+        'Separate shloka numbers with commas, for example 2.47, 3.16.';
+      relatedInput.focus();
+      return false;
+    }
+
+    let enteredVerseIds;
+    try {
+      enteredVerseIds = Array.from(new Set(rawVerseIds.map(normalizeFavoriteVerseId)));
+    } catch (error) {
+      relatedStatus.textContent =
+        'Use chapter.number format for every shloka, for example 2.47, 3.16.';
+      relatedInput.focus();
+      return false;
+    }
+    if (enteredVerseIds.includes(verseId)) {
+      relatedStatus.textContent = 'A shloka cannot be related to itself.';
+      relatedInput.focus();
+      return false;
+    }
+
+    if (enteredVerseIds.length > 5) {
+      relatedStatus.textContent = 'A maximum of 5 related shlokas can be added.';
+      relatedInput.focus();
+      return false;
+    }
+    relatedShlokas[verseId] = enteredVerseIds;
+    if (activeShlokaEdit && activeShlokaEdit.verseId === verseId) {
+      activeShlokaEdit.relatedInputValue = relatedInput.value;
+    }
+    relatedStatus.textContent = '';
+    return true;
+  }
+
+  copyRelatedButton.addEventListener('click', async function() {
+    const value = relatedInput.value.trim();
+    if (!value) {
+      relatedStatus.textContent = 'Enter related shlokas before copying the list.';
+      return;
+    }
+    let clipboardError = null;
+    try {
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        await navigator.clipboard.writeText(value);
+        relatedStatus.textContent = 'Related shlokas copied.';
+        return;
+      }
+    } catch (error) {
+      clipboardError = error;
+    }
+
+    const temporaryInput = document.createElement('textarea');
+    temporaryInput.value = value;
+    temporaryInput.setAttribute('readonly', '');
+    temporaryInput.style.position = 'fixed';
+    temporaryInput.style.opacity = '0';
+    document.body.appendChild(temporaryInput);
+    try {
+      temporaryInput.select();
+      if (!document.execCommand('copy')) {
+        throw new Error('Clipboard access is unavailable.');
+      }
+      relatedStatus.textContent = 'Related shlokas copied.';
+    } catch (error) {
+      relatedStatus.textContent = clipboardError ?
+        `Could not copy related shlokas: ${clipboardError.message} ${error.message}` :
+        `Could not copy related shlokas: ${error.message}`;
+    } finally {
+      temporaryInput.remove();
+    }
+  });
+  relatedGroup.append(relatedLabel, relatedField, relatedHelp, relatedStatus);
+  panel.appendChild(relatedGroup);
 
   const colorGroup = document.createElement('div');
   colorGroup.className = 'shloka-notes-group';
@@ -2189,17 +2550,11 @@ viewSettingsToggle.addEventListener('click', function() {
   updateTransliteration();
 });
 transliterationPicker.addEventListener('change', updateTransliteration);
-translationLanguagePicker.addEventListener('change', function() {
-  translationLanguage = translationLanguagePicker.value;
-  if (translationLanguage === 'en') {
-    setKeyboardScript('english');
-  } else if (translationLanguage === 'hi') {
-    setKeyboardScript('sanskrit');
-  } else if (translationLanguage === 'bn') {
-    setKeyboardScript('bangla');
-  }
-  updateTransliteration();
-});
+translationLanguagePicker.addEventListener('change', updateTranslationLanguageState);
+secondaryTranslationLanguagePicker.addEventListener(
+  'change',
+  updateTranslationLanguageState
+);
 
 let heldArrowKey = '';
 let arrowHoldTimer = 0;
@@ -2472,6 +2827,48 @@ const circlePaletteColors = new Set(circleColorOptions.map(function(option) {
   return option.color;
 }));
 let activeShlokaCircleKey = null;
+let activeShlokaEdit = null;
+
+function beginShlokaEdit(verseId) {
+  void saveAppDataAfterChange();
+  activeShlokaEdit = {
+    verseId: verseId,
+    notes: Object.assign(Object.create(null), shlokaNotes),
+    relatedShlokas: Object.keys(relatedShlokas).reduce(function(copy, key) {
+      copy[key] = relatedShlokas[key].slice();
+      return copy;
+    }, Object.create(null)),
+    favoriteLists: favoriteLists.map(function(list) {
+      return { ...list, verses: list.verses.slice() };
+    }),
+    circleColors: new Map(circleColors),
+    relatedInputValue: (relatedShlokas[verseId] || []).join(', ')
+  };
+}
+
+function finishShlokaEdit(saveChanges) {
+  if (!activeShlokaEdit) {
+    return;
+  }
+  if (!saveChanges) {
+    shlokaNotes = activeShlokaEdit.notes;
+    relatedShlokas = activeShlokaEdit.relatedShlokas;
+    favoriteLists = activeShlokaEdit.favoriteLists;
+    circleColors.clear();
+    activeShlokaEdit.circleColors.forEach(function(color, circleKey) {
+      circleColors.set(circleKey, color);
+    });
+  }
+  activeShlokaEdit = null;
+  activeShlokaCircleKey = null;
+  activeTranslationInput = null;
+  activeNotesVerseId = null;
+  clearPhysicalRomanComposition();
+  updateTransliteration();
+  if (saveChanges) {
+    void saveAppDataAfterChange();
+  }
+}
 
 const loadShlokasDialog = document.getElementById('shloka-load-dialog');
 const searchShlokasDialog = document.getElementById('shloka-search-dialog');
@@ -2545,10 +2942,11 @@ function getGlossaryWords(text) {
   return Array.from(words);
 }
 
-function openWordTranslationEditor(word, lineIndex) {
+function openWordTranslationEditor(word, lineIndex, requestedLanguage) {
+  const language = requestedLanguage || translationLanguage;
   if (
     translationEditorDialog.open ||
-    !Object.prototype.hasOwnProperty.call(translationLanguageNames, translationLanguage)
+    !Object.prototype.hasOwnProperty.call(translationLanguageNames, language)
   ) {
     return;
   }
@@ -2560,8 +2958,8 @@ function openWordTranslationEditor(word, lineIndex) {
     return;
   }
 
-  editingTranslationLanguage = translationLanguage;
-  const languageName = translationLanguageNames[translationLanguage];
+  editingTranslationLanguage = language;
+  const languageName = translationLanguageNames[language];
   translationEditorShloka.textContent =
     `Shloka ${createVerseId(shloka.chapterNumber, shloka.number)} — ${languageName} translations`;
   translationEditorStatus.textContent = '';
@@ -2575,18 +2973,18 @@ function openWordTranslationEditor(word, lineIndex) {
     input.type = 'text';
     input.className = 'translation-editor-input';
     input.dataset.translationWord = shlokaWord;
-    input.lang = translationLanguage;
+    input.lang = language;
     input.setAttribute('inputmode', 'none');
     input.autocomplete = 'off';
     input.setAttribute('aria-label', `${languageName} translation for ${shlokaWord}`);
-    input.value = translationGlossary[translationLanguage][shlokaWord] || '';
+    input.value = translationGlossary[language][shlokaWord] || '';
     row.append(wordLabel, input);
     entries.appendChild(row);
   });
   translationEditorEntries.replaceChildren(entries);
   setKeyboardScript(
-    translationLanguage === 'en' ? 'english' :
-      translationLanguage === 'hi' ? 'sanskrit' : 'bangla'
+    language === 'en' ? 'english' :
+      language === 'hi' ? 'sanskrit' : 'bangla'
   );
   activeNotesVerseId = null;
   activeTranslationInput =
@@ -2713,7 +3111,34 @@ function parseAppData(data) {
       parsedNotes[normalizedVerseId] = rawNotes[verseId];
     }
   });
-  return { translations: translations, favoriteLists: parsedLists, shlokaNotes: parsedNotes };
+  const rawRelatedShlokas = favorites.relatedShlokas === undefined ?
+    {} : favorites.relatedShlokas;
+  if (
+    !rawRelatedShlokas ||
+    typeof rawRelatedShlokas !== 'object' ||
+    Array.isArray(rawRelatedShlokas)
+  ) {
+    throw new Error('Related shlokas must be an object keyed by chapter.number.');
+  }
+  const parsedRelatedShlokas = Object.create(null);
+  Object.keys(rawRelatedShlokas).forEach(function(verseId) {
+    const normalizedVerseId = normalizeFavoriteVerseId(verseId);
+    const related = rawRelatedShlokas[verseId];
+    if (!Array.isArray(related)) {
+      throw new Error(`Related shlokas for ${verseId} must be an array.`);
+    }
+    const relatedVerseIds = Array.from(new Set(related.map(normalizeFavoriteVerseId)));
+    if (relatedVerseIds.includes(normalizedVerseId)) {
+      throw new Error(`Related shlokas for ${verseId} cannot include itself.`);
+    }
+    parsedRelatedShlokas[normalizedVerseId] = relatedVerseIds;
+  });
+  return {
+    translations: translations,
+    favoriteLists: parsedLists,
+    shlokaNotes: parsedNotes,
+    relatedShlokas: parsedRelatedShlokas
+  };
 }
 
 function mergeAppData(existing, updates) {
@@ -2746,6 +3171,11 @@ function mergeAppData(existing, updates) {
       Object.create(null),
       existing.shlokaNotes,
       updates.shlokaNotes
+    ),
+    relatedShlokas: Object.assign(
+      Object.create(null),
+      existing.relatedShlokas,
+      updates.relatedShlokas
     )
   };
 }
@@ -2786,7 +3216,8 @@ function createAppDataJson() {
     translations: translationGlossary,
     favorites: {
       lists: favoriteLists,
-      notes: shlokaNotes
+      notes: shlokaNotes,
+      relatedShlokas: relatedShlokas
     }
   }, null, 2);
 }
@@ -2800,8 +3231,9 @@ function setAppDataStatus(message) {
 }
 
 async function writeAppDataFile(handle) {
+  const serializedData = createAppDataJson();
   const writable = await handle.createWritable();
-  await writable.write(createAppDataJson());
+  await writable.write(serializedData);
   await writable.close();
 }
 
@@ -2834,77 +3266,26 @@ async function saveAppDataFile() {
     clearTimeout(appDataSaveTimeout);
     appDataSaveTimeout = 0;
   }
-  if (appDataFileHandle) {
-    try {
-      await writeAppDataFile(appDataFileHandle);
-      appDataFileName = appDataFileHandle.name;
-      appDataSavePickerCompleted = true;
-      const backupError = saveBrowserAppDataBackup();
-      const warning = backupError ?
-        `Warning: browser JSON backup could not be saved: ${backupError.message}` : '';
-      setAppDataStatus(warning);
-      return warning;
-    } catch (error) {
-      appDataFileHandle = null;
-      appDataSavePickerCompleted = true;
-      const backupError = downloadAppDataFile();
-      const warning = `Warning: JSON file write was blocked: ${error.message}.` +
-        (backupError ? ` Browser backup also failed: ${backupError.message}` :
-          ` Downloaded ${appDataFileName} instead.`);
-      setAppDataStatus(warning);
-      return warning;
-    }
-  }
-  if (appDataSavePickerCompleted) {
-    const backupError = downloadAppDataFile();
-    const warning = backupError ?
-      `Warning: browser JSON backup could not be saved: ${backupError.message}` :
-      '';
-    setAppDataStatus(warning || `Downloaded a new JSON copy as ${appDataFileName}.`);
-    return warning;
-  }
   if (typeof window.showSaveFilePicker !== 'function') {
     appDataSavePickerCompleted = true;
+    appDataFileHandle = null;
     const backupError = downloadAppDataFile();
     const warning = backupError ?
       `Warning: browser JSON backup could not be saved: ${backupError.message}` :
       '';
-    setAppDataStatus(warning || `JSON downloaded. Move ${appDataFileName} beside the saved HTML file.`);
+    setAppDataStatus(warning);
     return warning;
   }
 
-  let handle;
-  try {
-    handle = await window.showSaveFilePicker({
-      suggestedName: appDataFileName,
-      types: [{ description: 'JSON glossary', accept: { 'application/json': ['.json'] } }]
-    });
-  } catch (error) {
-    if (error.name === 'AbortError') {
-      throw error;
-    }
-    appDataSavePickerCompleted = true;
-    const backupError = downloadAppDataFile();
-    const warning = `Warning: JSON save location was blocked: ${error.message}.` +
-      (backupError ? ` Browser backup also failed: ${backupError.message}` :
-        ` Downloaded ${appDataFileName} instead.`);
-    setAppDataStatus(warning);
-    return warning;
-  }
-  appDataSavePickerCompleted = true;
-  try {
-    await writeAppDataFile(handle);
-  } catch (error) {
-    appDataFileHandle = null;
-    const backupError = downloadAppDataFile();
-    const warning = `Warning: JSON file write was blocked: ${error.message}.` +
-      (backupError ? ` Browser backup also failed: ${backupError.message}` :
-        ` Downloaded ${appDataFileName} instead.`);
-    setAppDataStatus(warning);
-    return warning;
-  }
+  const handle = await window.showSaveFilePicker({
+    id: 'shloka-export',
+    suggestedName: createVersionedFileName(appDataFileName),
+    types: [{ description: 'JSON glossary', accept: { 'application/json': ['.json'] } }]
+  });
+  await writeAppDataFile(handle);
   appDataFileHandle = handle;
   appDataFileName = handle.name;
+  appDataSavePickerCompleted = true;
   appDataDirectoryHandle = null;
   const backupError = saveBrowserAppDataBackup();
   const warning = backupError ?
@@ -2915,6 +3296,10 @@ async function saveAppDataFile() {
 
 function scheduleAppDataAfterChange() {
   clearTimeout(appDataSaveTimeout);
+  if (activeShlokaEdit) {
+    appDataSaveTimeout = 0;
+    return;
+  }
   appDataSaveTimeout = setTimeout(function() {
     appDataSaveTimeout = 0;
     void saveAppDataAfterChange();
@@ -2925,6 +3310,9 @@ async function saveAppDataAfterChange() {
   if (appDataSaveTimeout) {
     clearTimeout(appDataSaveTimeout);
     appDataSaveTimeout = 0;
+  }
+  if (activeShlokaEdit) {
+    return;
   }
   const backupError = saveBrowserAppDataBackup();
   if (!appDataFileHandle) {
@@ -2999,21 +3387,19 @@ function openShlokaNotes(circle) {
   setKeyboardMinimized(true);
   const circleKey = circle.dataset.circleKey;
   if (activeShlokaCircleKey === circleKey) {
-    clearPhysicalRomanComposition();
-    activeShlokaCircleKey = null;
-    if (activeNotesVerseId === circle.dataset.verseId) {
-      activeTranslationInput = null;
-      activeNotesVerseId = null;
-    }
-    updateTransliteration();
+    finishShlokaEdit(false);
     return;
   }
 
+  if (activeShlokaEdit) {
+    finishShlokaEdit(false);
+  }
   if (activeNotesVerseId && activeNotesVerseId !== circle.dataset.verseId) {
     clearPhysicalRomanComposition();
     activeTranslationInput = null;
     activeNotesVerseId = null;
   }
+  beginShlokaEdit(circle.dataset.verseId);
   activeShlokaCircleKey = circleKey;
   updateTransliteration();
   const startLineIndex = Number(circle.dataset.startLineIndex);
@@ -3152,7 +3538,8 @@ textPaneDisplay.addEventListener('dblclick', function(event) {
     const line = translationWord.closest('.text-line');
     openWordTranslationEditor(
       translationWord.dataset.translationWord,
-      Number(line && line.dataset.lineIndex)
+      Number(line && line.dataset.lineIndex),
+      translationWord.lang
     );
     return;
   }
@@ -3180,7 +3567,8 @@ textPaneDisplay.addEventListener('pointerup', function(event) {
     const line = translationWord.closest('.text-line');
     openWordTranslationEditor(
       translationWord.dataset.translationWord,
-      Number(line && line.dataset.lineIndex)
+      Number(line && line.dataset.lineIndex),
+      translationWord.lang
     );
     return;
   }
@@ -3207,7 +3595,8 @@ textPaneDisplay.addEventListener('keydown', function(event) {
     const line = translationWord.closest('.text-line');
     openWordTranslationEditor(
       translationWord.dataset.translationWord,
-      Number(line && line.dataset.lineIndex)
+      Number(line && line.dataset.lineIndex),
+      translationWord.lang
     );
     return;
   }
@@ -3370,6 +3759,9 @@ function clearShlokaFilter() {
 }
 
 function closeShlokaText() {
+  if (activeShlokaEdit) {
+    finishShlokaEdit(false);
+  }
   clearShlokaFilter();
   clearPhysicalRomanComposition();
   activeShlokaCircleKey = null;
@@ -3614,7 +4006,8 @@ async function loadSelectedFiles(fileEntries) {
       const currentData = {
         translations: translationGlossary,
         favoriteLists: favoriteLists,
-        shlokaNotes: shlokaNotes
+        shlokaNotes: shlokaNotes,
+        relatedShlokas: relatedShlokas
       };
       const mergedData = mergeAppData(currentData, loadedData);
       const browserBackup = restoreBrowserAppDataBackup(
@@ -3624,6 +4017,7 @@ async function loadSelectedFiles(fileEntries) {
       translationGlossary = browserBackup.data.translations;
       favoriteLists = browserBackup.data.favoriteLists;
       shlokaNotes = browserBackup.data.shlokaNotes;
+      relatedShlokas = browserBackup.data.relatedShlokas;
       appDataFileHandle = glossaryEntry.handle || null;
       appDataFileName = glossaryEntry.file.name;
       appDataDirectoryHandle = null;
@@ -4192,6 +4586,34 @@ function escapeHtml(text) {
   });
 }
 
+function getCircleDisplayStyle(color) {
+  const rgb = color.match(/^#([0-9a-f]{6})$/i);
+  if (!rgb) {
+    throw new Error(`Unsupported shloka color "${color}".`);
+  }
+  const channels = rgb[1].match(/.{2}/g).map(function(channel) {
+    return parseInt(channel, 16);
+  });
+  const pastelFill = `#${channels.map(function(channel) {
+    return Math.round(channel * 0.14 + 255 * 0.86)
+      .toString(16)
+      .padStart(2, '0');
+  }).join('')}`;
+  const textColors = {
+    '#8f00ff': '#5b00a3',
+    '#4b0082': '#35105b',
+    '#0000ff': '#0000a8',
+    '#008000': '#006400',
+    '#ffd700': '#ad5b00',
+    '#ff7f00': '#a64b00',
+    '#ff0000': '#a00000'
+  };
+  return {
+    fill: pastelFill,
+    text: textColors[color.toLowerCase()] || color
+  };
+}
+
 function createSavedShlokaHtml(content) {
   const shlokas = findNumberedShlokas(content);
   const shlokasByLine = new Map(shlokas.map(function(shloka) {
@@ -4218,9 +4640,13 @@ function createSavedShlokaHtml(content) {
     if (marker) {
       const numberText = line.slice(marker.numberStart, marker.numberEnd);
       const color = circleColors.get(marker.circleKey) || '#000000';
+      const circleStyle = color === '#000000' ?
+        { fill: '#ffffff', text: '#000000' } :
+        getCircleDisplayStyle(color);
       renderedLine =
         `${escapeHtml(line.slice(0, marker.numberStart))}` +
-        `<span class="shloka-circle" style="--circle-color:${color}">` +
+        `<span class="shloka-circle" style="--circle-color:${color};` +
+        `--circle-fill:${circleStyle.fill};--circle-text:${circleStyle.text}">` +
         `${escapeHtml(numberText)}</span>` +
         `${escapeHtml(line.slice(marker.numberEnd))}`;
     }
@@ -4237,7 +4663,8 @@ function createSavedShlokaHtml(content) {
     '.chapter-heading{font-weight:700}' +
     '.speaker-line{color:#0f3cf0}' +
     '.shloka-circle{display:inline-grid;width:1.25em;height:1.25em;place-items:center;' +
-    'border:1.5px solid var(--circle-color);border-radius:50%;color:var(--circle-color);' +
+    'border:1.5px solid var(--circle-color);border-radius:50%;' +
+    'background:var(--circle-fill,#fff);color:var(--circle-text,var(--circle-color));' +
     'font-size:.75em;font-weight:600;line-height:1;vertical-align:middle}' +
     '</style></head><body><pre>' + renderedLines + '</pre></body></html>';
 }
@@ -4259,6 +4686,12 @@ function downloadSavedShlokaHtml(savedHtml) {
 }
 
 document.getElementById('save-text-button').addEventListener('click', async function() {
+  const content = filteredShlokaState ? filteredShlokaState.value : keyInput.value;
+  if (typeof content !== 'string' || !content.trim()) {
+    setAppDataStatus('No shloka text to save. Load or enter shlokas first.');
+    return;
+  }
+
   let jsonWarning = '';
   try {
     jsonWarning = await saveAppDataFile();
@@ -4269,20 +4702,17 @@ document.getElementById('save-text-button').addEventListener('click', async func
     return;
   }
 
-  const content = filteredShlokaState ? filteredShlokaState.value : keyInput.value;
   const savedHtml = createSavedShlokaHtml(content);
   if (typeof window.showSaveFilePicker === 'function') {
     try {
       const options = {
-        suggestedName: 'shlokas.html',
+        id: 'shloka-export',
+        suggestedName: appDataFileName.replace(/\.json$/i, '.html'),
         types: [{
           description: 'Saved shlokas HTML',
           accept: { 'text/html': ['.html', '.htm'] }
         }]
       };
-      if (appDataDirectoryHandle) {
-        options.startIn = appDataDirectoryHandle;
-      }
       const handle = await window.showSaveFilePicker(options);
       const writable = await handle.createWritable();
       await writable.write(savedHtml);
@@ -4295,10 +4725,9 @@ document.getElementById('save-text-button').addEventListener('click', async func
         setAppDataStatus(jsonWarning ||
           `Saved JSON ${appDataFileName}; HTML export was canceled.`);
       } else {
-        const htmlFileName = downloadSavedShlokaHtml(savedHtml);
-        const htmlWarning =
-          `Warning: HTML file write was blocked: ${error.message}. Downloaded ${htmlFileName}; it references ${appDataFileName}.`;
-        setAppDataStatus(jsonWarning ? `${jsonWarning} ${htmlWarning}` : htmlWarning);
+        setAppDataStatus(
+          `Could not save the HTML file: ${error.message}. JSON ${appDataFileName} was saved.`
+        );
       }
     }
     return;
@@ -4312,16 +4741,19 @@ document.getElementById('save-text-button').addEventListener('click', async func
 const initialBrowserBackup = restoreBrowserAppDataBackup(appDataFileName, {
   translations: translationGlossary,
   favoriteLists: favoriteLists,
-  shlokaNotes: shlokaNotes
+  shlokaNotes: shlokaNotes,
+  relatedShlokas: relatedShlokas
 });
 translationGlossary = initialBrowserBackup.data.translations;
 favoriteLists = initialBrowserBackup.data.favoriteLists;
 shlokaNotes = initialBrowserBackup.data.shlokaNotes;
+relatedShlokas = initialBrowserBackup.data.relatedShlokas;
 if (initialBrowserBackup.error) {
   setAppDataStatus(
     `Warning: browser JSON backup could not be restored: ${initialBrowserBackup.error.message}`
   );
 }
+applySavedViewSettingsDefaults();
 updateTransliteration();
 
 window.addEventListener("contextmenu", function(event) {
