@@ -1440,6 +1440,7 @@ const keyInput = document.all.keyinput;
 const undoHistory = [];
 const redoHistory = [];
 let chapterLineIndexes = [];
+let chapterNumbersByIndex = [];
 let shlokaFitEnabled = false;
 let fitShlokaTimer = 0;
 const minimumShlokaFontSize = 12;
@@ -1543,7 +1544,9 @@ function syncTextPaneDisplayScroll() {
   shlokaScrollProgress.style.setProperty('--scroll-progress', `${percentage}%`);
   shlokaScrollProgress.setAttribute('aria-valuetext', `${percentage}% scrolled`);
   const currentChapter = getVisibleChapterNumber();
-  const chapterTotal = chapterLineIndexes.length;
+  const chapterTotal = filteredShlokaState && chapterLineIndexes.length ?
+    filteredChapterTotal :
+    chapterLineIndexes.length;
   const chapterLabels = {
     english: { text: 'Chapter', lang: 'en', digits: '0123456789' },
     sanskrit: { text: 'अध्याय', lang: 'sa', digits: '०१२३४५६७८९' },
@@ -1574,7 +1577,7 @@ function getVisibleChapterNumber() {
       chapterLine &&
       chapterLine.getBoundingClientRect().top - inputTop + keyInput.scrollTop <= chapterViewportTop
     ) {
-      currentChapter = chapterIndex + 1;
+      currentChapter = chapterNumbersByIndex[chapterIndex] || 0;
     }
   });
   return currentChapter;
@@ -2091,6 +2094,11 @@ function updateTransliteration() {
       chapterLineIndexes.push(lineIndex);
     }
   });
+  chapterNumbersByIndex = filteredShlokaState && filteredChapterNumbers ?
+    filteredChapterNumbers.slice() :
+    chapterLineIndexes.map(function(lineIndex, chapterIndex) {
+      return chapterIndex + 1;
+    });
   const chapterSpacingLineIndexes = new Set();
   chapterLineIndexes.slice(1).forEach(function(chapterLineIndex) {
     for (
@@ -2873,6 +2881,9 @@ translationEditorEntries.addEventListener('keydown', function(event) {
 translationEditorEntries.addEventListener('focusout', clearPhysicalRomanComposition);
 
 let filteredShlokaState = null;
+let filteredChapterNumbers = null;
+let filteredChapterTotal = 0;
+let filteredShlokaScrollTop = 0;
 const editTextButton = document.getElementById('edit-text-button');
 function updateDirectTextEditingState() {
   keyInput.readOnly = true;
@@ -2944,6 +2955,7 @@ function finishShlokaEdit(saveChanges) {
 const loadShlokasDialog = document.getElementById('shloka-load-dialog');
 const searchShlokasDialog = document.getElementById('shloka-search-dialog');
 const filterShlokasDialog = document.getElementById('shloka-filter-dialog');
+const searchShlokasButton = document.getElementById('search-shlokas-button');
 const filterShlokasButton = document.getElementById('filter-shlokas-button');
 const loadShlokasStatus = document.getElementById('shloka-load-status');
 const closeTextButton = document.getElementById('close-text-button');
@@ -3819,15 +3831,21 @@ function clearShlokaFilter() {
   }
 
   const originalState = filteredShlokaState;
+  const originalScrollTop = filteredShlokaScrollTop;
   filteredShlokaState = null;
+  filteredChapterNumbers = null;
+  filteredChapterTotal = 0;
+  filteredShlokaScrollTop = 0;
   restoreKeyInputState(originalState);
+  keyInput.scrollTop = originalScrollTop;
+  syncTextPaneDisplayScroll();
   updateDirectTextEditingState();
   filterShlokasButton.classList.remove('filter-active');
   filterShlokasButton.setAttribute(
     'aria-label',
-    'Filter shlokas by number, color, or favorite list'
+    'Filter shlokas by number, color, or favorite list; double-click to clear'
   );
-  filterShlokasButton.removeAttribute('title');
+  filterShlokasButton.title = 'Filter; double-click to clear';
   filterShlokasStatus.textContent = 'Filter cleared. Full text restored.';
 }
 
@@ -4179,13 +4197,46 @@ document.getElementById('shloka-file').addEventListener('change', function(event
   void loadSelectedFiles(fileEntries);
 });
 
-document.getElementById('search-shlokas-button').addEventListener('click', function() {
-  activeSearchQuery = shlokaSearchQueryInput.value.trim();
-  activeSearchMatchIndex = 0;
-  openShlokaDialog(searchShlokasDialog);
+function registerSingleDoubleClick(button, singleClickAction, doubleClickAction) {
+  let singleClickTimer = 0;
+  button.addEventListener('click', function(event) {
+    if (event.detail === 0) {
+      singleClickAction();
+      return;
+    }
+
+    if (singleClickTimer || event.detail > 1) {
+      window.clearTimeout(singleClickTimer);
+      singleClickTimer = 0;
+      doubleClickAction();
+      return;
+    }
+
+    singleClickTimer = window.setTimeout(function() {
+      singleClickTimer = 0;
+      singleClickAction();
+    }, 350);
+  });
+}
+
+function clearShlokaSearch() {
+  shlokaSearchQueryInput.value = '';
+  activeSearchQuery = '';
+  activeSearchMatchIndex = -1;
   updateTransliteration();
-  shlokaSearchQueryInput.focus();
-});
+}
+
+registerSingleDoubleClick(
+  searchShlokasButton,
+  function() {
+    activeSearchQuery = shlokaSearchQueryInput.value.trim();
+    activeSearchMatchIndex = 0;
+    openShlokaDialog(searchShlokasDialog);
+    updateTransliteration();
+    shlokaSearchQueryInput.focus();
+  },
+  clearShlokaSearch
+);
 
 shlokaSearchQueryInput.addEventListener('input', function() {
   activeSearchQuery = shlokaSearchQueryInput.value.trim();
@@ -4201,11 +4252,15 @@ document.getElementById('next-shloka-match').addEventListener('click', function(
   navigateSearchMatches(1);
 });
 
-filterShlokasButton.addEventListener('click', function() {
-  filterShlokasStatus.textContent = '';
-  openShlokaDialog(filterShlokasDialog);
-  shlokaFilterNumberInput.focus();
-});
+registerSingleDoubleClick(
+  filterShlokasButton,
+  function() {
+    filterShlokasStatus.textContent = '';
+    openShlokaDialog(filterShlokasDialog);
+    shlokaFilterNumberInput.focus();
+  },
+  clearShlokaFilter
+);
 
 function hideFavoriteListSuggestions() {
   shlokaFilterListSuggestions.hidden = true;
@@ -4625,9 +4680,23 @@ document.getElementById('apply-shloka-filter').addEventListener('click', functio
   }
   if (!filteredShlokaState) {
     filteredShlokaState = originalState;
+    filteredShlokaScrollTop = keyInput.scrollTop;
   }
+  filteredChapterNumbers = [];
+  let previousChapterNumber = null;
+  matches.forEach(function(shloka) {
+    if (
+      shloka.chapterNumber > 0 &&
+      shloka.chapterNumber !== previousChapterNumber
+    ) {
+      filteredChapterNumbers.push(shloka.chapterNumber);
+      previousChapterNumber = shloka.chapterNumber;
+    }
+  });
+  filteredChapterTotal = getChapterLines(originalState.value).length;
   clearPhysicalRomanComposition();
   keyInput.value = filteredText;
+  keyInput.scrollTop = 0;
   circleKeyOverrides.clear();
   filteredShlokas.forEach(function(shloka, index) {
     circleKeyOverrides.set(shloka.markerLineIndex, matches[index].circleKey);
@@ -4637,8 +4706,12 @@ document.getElementById('apply-shloka-filter').addEventListener('click', functio
   lastKeyInputState = captureKeyInputState();
   updateTransliteration();
   filterShlokasButton.classList.add('filter-active');
-  filterShlokasButton.setAttribute('aria-label', 'Manage active shloka filters');
-  filterShlokasButton.title = 'Only matching shlokas are shown; the full text is preserved.';
+  filterShlokasButton.setAttribute(
+    'aria-label',
+    'Manage active shloka filters; double-click to clear'
+  );
+  filterShlokasButton.title =
+    'Only matching shlokas are shown; double-click to clear filters.';
   filterShlokasStatus.textContent =
     `Showing ${matches.length} matching shloka${matches.length === 1 ? '' : 's'}. Editing is disabled until the filter is cleared.`;
   filterShlokasDialog.close();
