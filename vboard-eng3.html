@@ -132,9 +132,6 @@ modifications.
     z-index: 2;
     box-sizing: border-box;
   }
-  .keyboard-input.transliteration-visible {
-    line-height: 2.334em;
-  }
   .keyboard-input::-webkit-scrollbar {
     display: none;
   }
@@ -343,6 +340,10 @@ modifications.
     border-color: var(--blue);
     background: rgba(15, 60, 240, 0.1);
     color: var(--blue);
+  }
+  .shloka-toolbar-button:disabled {
+    cursor: default;
+    opacity: 0.45;
   }
   .shloka-dialog {
     width: min(340px, calc(100vw - 32px));
@@ -653,7 +654,7 @@ modifications.
     );
   }
   .text-line.chapter-spacing-line {
-    display: none;
+    visibility: hidden;
   }
   .text-line.speaker-line .source-line,
   .text-line.speaker-line .transliteration-line,
@@ -863,10 +864,10 @@ modifications.
     overflow-wrap: anywhere;
   }
   .text-caret {
-    display: inline-block;
+    position: absolute;
     width: 2px;
     height: 1em;
-    margin-left: 1px;
+    pointer-events: none;
     background: var(--shloka-ink);
     vertical-align: -0.1em;
     animation: text-caret-blink 1s steps(2, start) infinite;
@@ -1201,6 +1202,15 @@ modifications.
           </button>
         </div>
         <div class="shloka-actions">
+          <button id="edit-text-button" class="shloka-toolbar-button" type="button"
+            aria-label="Direct text editing temporarily disabled" aria-pressed="false"
+            title="Direct text editing temporarily disabled" disabled>
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M20.5 3.5c-5.8.2-9.8 2-11.4 5.6-1 2.1-.6 4.3.8 5.8L4 20l5.4-5.9c1.5 1.1 3.6 1.3 5.5.2 3.6-2 5.3-6 5.6-10.8Z"></path>
+              <path d="M9.8 14.6c2.4-3 5.1-5.7 8.4-8"></path>
+              <path d="M13.1 9.1c1-.7 2.5-.3 2.9.9.3 1-.4 2-1.5 2-1.4 0-2.1-1.6-1.4-2.9Z"></path>
+            </svg>
+          </button>
           <button id="load-shlokas-button" class="shloka-toolbar-button" type="button"
             aria-label="Load shlokas from a URL or file" title="Load shlokas">
             <svg viewBox="0 0 24 24" aria-hidden="true">

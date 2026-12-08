@@ -529,9 +529,12 @@ class VKey extends HTMLElement {
   }
 
  put2_textarea(v) {
-   const input = activeKeyboardInput || activeTranslationInput || document.all.keyinput;
+   const mainInput = document.all.keyinput;
+   const input = document.activeElement === mainInput ?
+     mainInput :
+     activeKeyboardInput || activeTranslationInput || mainInput;
    const isMainInput = input === document.all.keyinput;
-   if (input.readOnly) {
+   if (input.readOnly && (input !== document.all.keyinput || filteredShlokaState)) {
      return;
    }
    clearPhysicalRomanComposition();
@@ -1615,6 +1618,7 @@ function setShlokaFontSize(fontSize) {
   textPane.style.setProperty('--shloka-font-size', `${boundedSize}px`);
   updateShlokaFontControls();
   syncTextPaneDisplayScroll();
+  updateRenderedCaret();
 }
 
 function fitTextToWidth() {
@@ -1622,6 +1626,7 @@ function fitTextToWidth() {
     textPane.style.removeProperty('--shloka-font-size');
     updateShlokaFontControls();
     syncTextPaneDisplayScroll();
+    updateRenderedCaret();
     return;
   }
 
@@ -1673,6 +1678,7 @@ function restoreKeyInputState(state) {
 }
 
 const sourceTextNodeOffsets = new WeakMap();
+let sourceLineStartOffsets = [];
 let activeSearchQuery = '';
 let searchMatchMarks = [];
 let activeSearchMatchIndex = -1;
@@ -1966,11 +1972,83 @@ function renderTranslationLine(parent, sourceText, language) {
   parent.appendChild(document.createTextNode(sourceText.slice(sourceIndex)));
 }
 
+function updateRenderedCaret() {
+  const previousCaret = textPaneDisplay.querySelector('.text-caret');
+  if (previousCaret) {
+    previousCaret.remove();
+  }
+  if (
+    document.activeElement !== keyInput ||
+    keyInput.selectionStart !== keyInput.selectionEnd
+  ) {
+    return;
+  }
+
+  const caretPosition = keyInput.selectionStart;
+  let low = 0;
+  let high = sourceLineStartOffsets.length;
+  while (low < high) {
+    const middle = Math.floor((low + high) / 2);
+    if (sourceLineStartOffsets[middle] <= caretPosition) {
+      low = middle + 1;
+    } else {
+      high = middle;
+    }
+  }
+  const lineIndex = Math.max(0, low - 1);
+  const line = textPaneDisplay.children[lineIndex];
+  const sourceLine = line && line.querySelector('.source-line');
+  if (!sourceLine) {
+    return;
+  }
+
+  let caretRange = null;
+  const textWalker = document.createTreeWalker(sourceLine, NodeFilter.SHOW_TEXT);
+  let textNode = textWalker.nextNode();
+  while (textNode) {
+    const textStart = sourceTextNodeOffsets.get(textNode);
+    if (
+      typeof textStart === 'number' &&
+      caretPosition >= textStart &&
+      caretPosition <= textStart + textNode.textContent.length
+    ) {
+      caretRange = document.createRange();
+      caretRange.setStart(
+        textNode,
+        Math.min(caretPosition - textStart, textNode.textContent.length)
+      );
+      caretRange.collapse(true);
+      break;
+    }
+    textNode = textWalker.nextNode();
+  }
+
+  const lineBounds = sourceLine.getBoundingClientRect();
+  const caretBounds = caretRange && caretRange.getBoundingClientRect();
+  const displayBounds = textPaneDisplay.getBoundingClientRect();
+  const caret = document.createElement('span');
+  caret.className = 'text-caret';
+  caret.setAttribute('aria-hidden', 'true');
+  caret.style.left =
+    `${(caretBounds && caretBounds.height ? caretBounds.left : lineBounds.left) -
+      displayBounds.left}px`;
+  caret.style.top =
+    `${(caretBounds && caretBounds.height ? caretBounds.top : lineBounds.top) -
+      displayBounds.top}px`;
+  if (caretBounds && caretBounds.height) {
+    caret.style.height = `${caretBounds.height}px`;
+  }
+  textPaneDisplay.appendChild(caret);
+}
+
 function updateTransliteration() {
   searchMatchMarks = [];
   const showTransliteration =
     viewSettingsEnabled && transliterationPicker.value === "iast";
   const showTranslation = viewSettingsEnabled && translationLanguages.length > 0;
+  const visibleSupplementalLineCount =
+    (showTransliteration ? 1 : 0) +
+    (showTranslation ? translationLanguages.length : 0);
   const viewSettingsVisible = showTransliteration || showTranslation;
   const toggleLabel = viewSettingsVisible ?
     'Hide transliteration and translation' :
@@ -1978,7 +2056,6 @@ function updateTransliteration() {
   viewSettingsToggle.setAttribute('aria-pressed', String(viewSettingsVisible));
   viewSettingsToggle.setAttribute('aria-label', toggleLabel);
   viewSettingsToggle.title = toggleLabel;
-  keyInput.classList.toggle('transliteration-visible', showTransliteration);
   const renderedLines = document.createDocumentFragment();
 
   if (!filteredShlokaState) {
@@ -2005,9 +2082,9 @@ function updateTransliteration() {
     }
   }
   const caretPosition = keyInput.selectionStart;
-  const showCaret = document.activeElement === keyInput &&
-    keyInput.selectionStart === keyInput.selectionEnd;
+  const showCaret = false;
   let lineStart = 0;
+  sourceLineStartOffsets = [];
   chapterLineIndexes = [];
   sourceLines.forEach(function(sourceText, lineIndex) {
     if (isChapterPositionLine(sourceText)) {
@@ -2025,6 +2102,7 @@ function updateTransliteration() {
     }
   });
   sourceLines.forEach(function(sourceText, lineIndex) {
+    sourceLineStartOffsets.push(lineStart);
     const isChapterLine = isChapterPositionLine(sourceText);
     const isSpeakerLine = isUvaachaLine(sourceText);
 
@@ -2111,12 +2189,29 @@ function updateTransliteration() {
 
   textPaneDisplay.replaceChildren(renderedLines);
   renderSearchHighlights();
+  const firstLine = textPaneDisplay.querySelector('.text-line');
+  const sourceLine = firstLine && firstLine.querySelector('.source-line');
+  const supplementalLine = firstLine &&
+    firstLine.querySelector('.transliteration-line, .translation-line');
+  if (sourceLine && supplementalLine) {
+    const sourceLineHeight =
+      Number.parseFloat(window.getComputedStyle(sourceLine).lineHeight);
+    const supplementalStyle = window.getComputedStyle(supplementalLine);
+    const supplementalHeight =
+      Number.parseFloat(supplementalStyle.lineHeight) +
+      Number.parseFloat(supplementalStyle.marginTop);
+    keyInput.style.lineHeight =
+      `${sourceLineHeight + visibleSupplementalLineCount * supplementalHeight}px`;
+  } else if (sourceLine) {
+    keyInput.style.lineHeight = window.getComputedStyle(sourceLine).lineHeight;
+  }
   const notesPanel = textPaneDisplay.querySelector('.shloka-notes-panel');
   textPane.classList.toggle('notes-open', Boolean(notesPanel));
   keyInput.style.paddingBottom = notesPanel ?
     `${6 + notesPanel.offsetHeight}px` : '';
   syncTextPaneDisplayScroll();
   scheduleTextFit();
+  updateRenderedCaret();
 }
 
 function createFavoriteListId() {
@@ -2556,133 +2651,93 @@ secondaryTranslationLanguagePicker.addEventListener(
   updateTranslationLanguageState
 );
 
-let heldArrowKey = '';
-let arrowHoldTimer = 0;
-let arrowFastMoveTimer = 0;
-let arrowFastColumn = null;
+let readOnlyArrowColumn = null;
+let readOnlyArrowAxis = '';
 
-function clearArrowMovement() {
-  window.clearTimeout(arrowHoldTimer);
-  window.clearInterval(arrowFastMoveTimer);
-  heldArrowKey = '';
-  arrowHoldTimer = 0;
-  arrowFastMoveTimer = 0;
-  arrowFastColumn = null;
-}
-
-function moveCaretFast(key) {
-  if (document.activeElement !== keyInput || heldArrowKey !== key) {
-    clearArrowMovement();
-    return;
-  }
-
+function moveReadOnlyCaret(event) {
   const text = keyInput.value;
-  let position = keyInput.selectionStart;
-  if (keyInput.selectionStart !== keyInput.selectionEnd) {
-    position = key === 'ArrowLeft' || key === 'ArrowUp' ?
-      keyInput.selectionStart : keyInput.selectionEnd;
-  }
-  let nextPosition = position;
+  const start = keyInput.selectionStart;
+  const end = keyInput.selectionEnd;
+  const isVertical = event.key === 'ArrowUp' || event.key === 'ArrowDown';
+  const axis = isVertical ? 'vertical' : 'horizontal';
+  const isBackwardSelection = keyInput.selectionDirection === 'backward';
+  const anchor = start === end ? start :
+    (isBackwardSelection ? end : start);
+  let position = start === end ? start :
+    (isBackwardSelection ? start : end);
 
-  if (key === 'ArrowLeft') {
-    for (let step = 0; step < 3; step++) {
-      const previousWord = /\S+\s*$/.exec(text.slice(0, nextPosition));
-      if (!previousWord || previousWord.index === nextPosition) {
-        break;
-      }
-      nextPosition = previousWord.index;
+  if (!event.shiftKey && start !== end) {
+    position = event.key === 'ArrowLeft' || event.key === 'ArrowUp' ?
+      start : end;
+  } else if (event.shiftKey && start !== end) {
+    position = isBackwardSelection ? start : end;
+  }
+
+  let nextPosition = position;
+  if (event.key === 'ArrowLeft') {
+    if (position > 0) {
+      const current = text.charCodeAt(position - 1);
+      const previous = position > 1 ? text.charCodeAt(position - 2) : 0;
+      nextPosition = current >= 0xDC00 && current <= 0xDFFF &&
+        previous >= 0xD800 && previous <= 0xDBFF ? position - 2 : position - 1;
     }
-  } else if (key === 'ArrowRight') {
-    for (let step = 0; step < 3; step++) {
-      const nextWord = /^\s*\S+/.exec(text.slice(nextPosition));
-      if (!nextWord) {
-        break;
-      }
-      nextPosition += nextWord[0].length;
+  } else if (event.key === 'ArrowRight') {
+    if (position < text.length) {
+      const current = text.charCodeAt(position);
+      const next = text.charCodeAt(position + 1);
+      nextPosition = current >= 0xD800 && current <= 0xDBFF &&
+        next >= 0xDC00 && next <= 0xDFFF ? position + 2 : position + 1;
     }
   } else {
-    let lineStart = text.lastIndexOf('\n', nextPosition - 1) + 1;
-    const preferredColumn = arrowFastColumn === null ?
-      nextPosition - lineStart : arrowFastColumn;
-    for (let step = 0; step < 3; step++) {
-      const lineEnd = text.indexOf('\n', lineStart);
-      if (key === 'ArrowUp') {
-        if (lineStart === 0) {
-          break;
-        }
-        const previousEnd = lineStart - 1;
-        lineStart = text.lastIndexOf('\n', previousEnd - 1) + 1;
-        nextPosition = lineStart + Math.min(preferredColumn, previousEnd - lineStart);
-      } else {
-        if (lineEnd < 0) {
-          break;
-        }
-        lineStart = lineEnd + 1;
-        const nextEnd = text.indexOf('\n', lineStart);
-        const boundedEnd = nextEnd < 0 ? text.length : nextEnd;
-        nextPosition = lineStart + Math.min(preferredColumn, boundedEnd - lineStart);
-      }
+    let lineStart = text.lastIndexOf('\n', position - 1) + 1;
+    const lineEnd = text.indexOf('\n', position);
+    const currentColumn = position - lineStart;
+    if (readOnlyArrowAxis !== axis || readOnlyArrowColumn === null) {
+      readOnlyArrowColumn = currentColumn;
+    }
+    readOnlyArrowAxis = axis;
+
+    if (event.key === 'ArrowUp' && lineStart > 0) {
+      const previousEnd = lineStart - 1;
+      lineStart = text.lastIndexOf('\n', previousEnd - 1) + 1;
+      nextPosition = lineStart + Math.min(
+        readOnlyArrowColumn,
+        previousEnd - lineStart
+      );
+    } else if (event.key === 'ArrowDown' && lineEnd >= 0) {
+      lineStart = lineEnd + 1;
+      const nextEnd = text.indexOf('\n', lineStart);
+      const boundedEnd = nextEnd < 0 ? text.length : nextEnd;
+      nextPosition = lineStart + Math.min(
+        readOnlyArrowColumn,
+        boundedEnd - lineStart
+      );
     }
   }
 
-  if (nextPosition !== keyInput.selectionStart || keyInput.selectionStart !== keyInput.selectionEnd) {
-    keyInput.setSelectionRange(nextPosition, nextPosition);
-    lastKeyInputState = captureKeyInputState();
-    updateTransliteration();
-  }
-}
-
-function beginArrowMovement(event) {
-  const arrowKeys = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'];
-  if (!arrowKeys.includes(event.key)) {
-    clearArrowMovement();
-    return;
-  }
-  if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) {
-    clearArrowMovement();
-    return;
-  }
-  if (heldArrowKey === event.key) {
-    if (arrowFastMoveTimer) {
-      event.preventDefault();
-    }
-    return;
+  if (!isVertical) {
+    readOnlyArrowColumn = null;
+    readOnlyArrowAxis = '';
   }
 
-  clearArrowMovement();
-  heldArrowKey = event.key;
-  const key = event.key;
-  if (key === 'ArrowUp' || key === 'ArrowDown') {
-    const position = key === 'ArrowUp' ?
-      keyInput.selectionStart : keyInput.selectionEnd;
-    const lineStart = keyInput.value.lastIndexOf('\n', position - 1) + 1;
-    arrowFastColumn = position - lineStart;
-  }
-  arrowHoldTimer = window.setTimeout(function() {
-    arrowHoldTimer = 0;
-    if (heldArrowKey !== key || document.activeElement !== keyInput) {
-      return;
-    }
-    arrowFastMoveTimer = window.setInterval(function() {
-      moveCaretFast(key);
-    }, 120);
-  }, 2000);
+  const selectionStart = event.shiftKey ? Math.min(anchor, nextPosition) : nextPosition;
+  const selectionEnd = event.shiftKey ? Math.max(anchor, nextPosition) : nextPosition;
+  const direction = event.shiftKey && nextPosition < anchor ? 'backward' : 'forward';
+  keyInput.setSelectionRange(selectionStart, selectionEnd, direction);
+  lastKeyInputState = captureKeyInputState();
+  updateRenderedCaret();
 }
 
 keyInput.addEventListener('input', function() {
-  setKeyboardMinimized(false);
   clearPhysicalRomanComposition();
+  readOnlyArrowColumn = null;
+  readOnlyArrowAxis = '';
   recordKeyInputChange(lastKeyInputState);
   updateTransliteration();
 });
 keyInput.addEventListener('pointerdown', function() {
-  setKeyboardMinimized(false);
-});
-keyInput.addEventListener('keydown', function() {
-  setKeyboardMinimized(false);
-});
-keyInput.addEventListener('focus', function() {
-  setKeyboardMinimized(false);
+  readOnlyArrowColumn = null;
+  readOnlyArrowAxis = '';
 });
 keyInput.addEventListener('scroll', syncTextPaneDisplayScroll);
 shlokaScrollProgress.addEventListener('input', function() {
@@ -2692,26 +2747,33 @@ shlokaScrollProgress.addEventListener('input', function() {
 });
 keyInput.addEventListener('select', function() {
   lastKeyInputState = captureKeyInputState();
-  updateTransliteration();
+  updateRenderedCaret();
 });
 keyInput.addEventListener('keyup', function(event) {
-  if (event.key === heldArrowKey) {
-    clearArrowMovement();
-  }
   lastKeyInputState = captureKeyInputState();
-  updateTransliteration();
+  updateRenderedCaret();
 });
 keyInput.addEventListener('mouseup', function() {
+  readOnlyArrowColumn = null;
+  readOnlyArrowAxis = '';
   lastKeyInputState = captureKeyInputState();
-  updateTransliteration();
+  updateRenderedCaret();
 });
-keyInput.addEventListener('focus', updateTransliteration);
+keyInput.addEventListener('focus', updateRenderedCaret);
 keyInput.addEventListener('blur', function() {
-  clearArrowMovement();
-  updateTransliteration();
+  readOnlyArrowColumn = null;
+  readOnlyArrowAxis = '';
+  updateRenderedCaret();
 });
 keyInput.addEventListener('keydown', function(event) {
   if (keyInput.readOnly) {
+    if (
+      ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(event.key)
+    ) {
+      event.preventDefault();
+      clearPhysicalRomanComposition();
+      moveReadOnlyCaret(event);
+    }
     return;
   }
 
@@ -2720,7 +2782,6 @@ keyInput.addEventListener('keydown', function(event) {
     const undo = key === 'z' && !event.shiftKey;
     const redo = key === 'y' || (key === 'z' && event.shiftKey);
     if (!undo && !redo) {
-      clearArrowMovement();
       return;
     }
 
@@ -2745,12 +2806,12 @@ keyInput.addEventListener('keydown', function(event) {
   if (
     ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(event.key)
   ) {
-    beginArrowMovement(event);
+    readOnlyArrowColumn = null;
+    readOnlyArrowAxis = '';
     clearPhysicalRomanComposition();
     return;
   }
 
-  clearArrowMovement();
   const language = languagePicker.value;
   if (language !== 'english' && !event.altKey && /^[a-z]$/i.test(event.key)) {
     event.preventDefault();
@@ -2812,6 +2873,16 @@ translationEditorEntries.addEventListener('keydown', function(event) {
 translationEditorEntries.addEventListener('focusout', clearPhysicalRomanComposition);
 
 let filteredShlokaState = null;
+const editTextButton = document.getElementById('edit-text-button');
+function updateDirectTextEditingState() {
+  keyInput.readOnly = true;
+  editTextButton.disabled = true;
+  editTextButton.classList.remove('edit-active');
+  editTextButton.setAttribute('aria-pressed', 'false');
+  editTextButton.setAttribute('aria-label', 'Direct text editing temporarily disabled');
+  editTextButton.title = 'Direct text editing temporarily disabled';
+}
+updateDirectTextEditingState();
 const circleColors = new Map();
 const circleKeyOverrides = new Map();
 const circleColorOptions = [
@@ -3001,6 +3072,7 @@ function openWordTranslationEditor(word, lineIndex, requestedLanguage) {
 }
 
 window.addEventListener('resize', function() {
+  updateRenderedCaret();
   if (translationEditorDialog.open) {
     positionTranslationEditorDialog();
   }
@@ -3447,7 +3519,8 @@ textPaneDisplay.addEventListener('pointerdown', function(event) {
     return;
   }
 
-  clearArrowMovement();
+  readOnlyArrowColumn = null;
+  readOnlyArrowAxis = '';
   const sourceIndex = getSourceIndexAtPoint(
     event.clientX,
     event.clientY,
@@ -3519,7 +3592,7 @@ textPaneDisplay.addEventListener('pointerup', function(event) {
   if (document.activeElement !== keyInput) {
     keyInput.focus({ preventScroll: true });
   } else {
-    updateTransliteration();
+    updateRenderedCaret();
   }
   lastKeyInputState = captureKeyInputState();
 });
@@ -3747,8 +3820,8 @@ function clearShlokaFilter() {
 
   const originalState = filteredShlokaState;
   filteredShlokaState = null;
-  keyInput.readOnly = false;
   restoreKeyInputState(originalState);
+  updateDirectTextEditingState();
   filterShlokasButton.classList.remove('filter-active');
   filterShlokasButton.setAttribute(
     'aria-label',
@@ -3770,7 +3843,7 @@ function closeShlokaText() {
   keyInput.value = '';
   keyInput.setSelectionRange(0, 0);
   keyInput.scrollTop = 0;
-  keyInput.readOnly = false;
+  updateDirectTextEditingState();
   keyInput.style.paddingBottom = '';
   textPane.classList.remove('notes-open');
   circleColors.clear();
@@ -4560,7 +4633,7 @@ document.getElementById('apply-shloka-filter').addEventListener('click', functio
     circleKeyOverrides.set(shloka.markerLineIndex, matches[index].circleKey);
   });
   keyInput.setSelectionRange(0, 0);
-  keyInput.readOnly = true;
+  updateDirectTextEditingState();
   lastKeyInputState = captureKeyInputState();
   updateTransliteration();
   filterShlokasButton.classList.add('filter-active');
