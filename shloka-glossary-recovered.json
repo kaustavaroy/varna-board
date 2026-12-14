@@ -1,0 +1,81 @@
+{
+  "version": 1,
+  "translations": {
+    "en": {
+      "मामकाः": "my-sons",
+      "धृतराष्ट्रः": "dhṛtarāśhtraḥ",
+      "उवाच": "said",
+      "धर्म-क्षेत्रे": "dharma-arena(at)",
+      "कुरु-क्षेत्रे": "kuru-arena(at)",
+      "समवेताः": "assembled",
+      "युयुत्सवः": "bellicosely",
+      "पाण्डवाः": "pandu-sons",
+      "च": "(and",
+      "एव": "surely)",
+      "किम्": "what",
+      "अकुर्वत": "did-they-do",
+      "सञ्जय": "sañjaya",
+      "सञ्जयः": "sañjayaḥ",
+      "दृष्ट्वा": "seeing",
+      "तु": "but",
+      "पाण्डव-अनीकम्": "pandava-army",
+      "व्यूढम्": "formation",
+      "दुर्योधनः": "duryodhanaḥ",
+      "तदा": "then",
+      "आचार्यम्": "teacher(to)",
+      "उपसङ्गम्य": "approaching",
+      "राजा": "(the)king",
+      "वचनम्": "words",
+      "अब्रवीत्": "spoke",
+      "पश्य": "behold",
+      "एताम्": "these",
+      "पाण्डु-पुत्राणाम्": "pandu-sons'",
+      "आचार्य": "o-teacher",
+      "महतीम्": "massive",
+      "चमूम्": "army",
+      "व्यूढाम्": "formation",
+      "द्रुपद-पुत्रेण": "drupad-son(by)",
+      "तव": "your",
+      "शिष्येण": "student(by)",
+      "धीमता": "(who-is)wise",
+      "अत्र": "here(are)",
+      "शूराः": "heroes",
+      "महा-इषु-आसाः": "divine-bow-archers",
+      "भीम-अर्जुन-समाः": "bheema-arjuna-peers",
+      "युधि": "in-battle",
+      "युयुधानः": "yuyudhana",
+      "विराटः": "virat",
+      "द्रुपदः": "drupada",
+      "महारथः": "master-warrior",
+      "धृष्टकेतुः": "dhrishtaketu",
+      "चेकितानः": "chekitan",
+      "काशिराजः": "kashi-king",
+      "वीर्यवान्": "valiant",
+      "पुरुजित्": "purujit",
+      "कुन्तिभोजः": "kuntibhoja",
+      "शैब्यः": "shaibya",
+      "नर-पुङ्गवः": "men-exemplary"
+    },
+    "hi": {
+      "एव": "ही",
+      "उवाच": "कहे; बोले"
+    },
+    "bn": {}
+  },
+  "favorites": {
+    "lists": [],
+    "notes": {},
+    "relatedShlokas": {
+      "1.1": [
+        "1.2",
+        "2.2"
+      ],
+      "10.29": [
+        "2.1"
+      ],
+      "10.31": [
+        "3.1"
+      ]
+    }
+  }
+}
